@@ -9,7 +9,6 @@ import java.net.URL;
 import java.net.Inet4Address;
 import java.net.Inet6Address;
 import java.net.InetAddress;
-import java.net.http.HttpHeaders;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -525,17 +524,32 @@ public class UtilityMethods {
         return filename;
     }
 
-    public String extractContentType(HttpHeaders headers, String filename) {
-        return headers
-                .firstValue("content-type")
-                .orElseGet(() -> guessContentTypeFromFilename(filename));
+    /** The response's Content-Type, or the type guessed from the filename when the response has none. */
+    public String extractContentType(String contentTypeHeader, String filename) {
+        return contentTypeHeader != null && !contentTypeHeader.isBlank()
+                ? contentTypeHeader
+                : guessContentTypeFromFilename(filename);
     }
 
     /**
      * True for any address a server-side download must not reach: loopback, wildcard, private (RFC 1918 and
      * IPv6 ULA fc00::/7), link-local (incl. cloud metadata 169.254.169.254), multicast, CGNAT 100.64.0.0/10
-     * and 0.0.0.0/8. IPv4-mapped IPv6 addresses are already returned by the JDK as {@link Inet4Address}.
+     * 0.0.0.0/8, 240.0.0.0/4 (reserved, broadcast), ::/96 and NAT64 64:ff9b::/96. IPv4-mapped IPv6 addresses are already returned by the JDK as {@link Inet4Address}.
      */
+    /** ::/96, IPv4-compatible IPv6 (deprecated) and the unspecified/loopback addresses. */
+    private static final byte[] IPV4_COMPATIBLE_PREFIX = new byte[12];
+    /** 64:ff9b::/96, NAT64: an embedded IPv4 address may be internal. */
+    private static final byte[] NAT64_PREFIX = {0, 0x64, (byte) 0xff, (byte) 0x9b, 0, 0, 0, 0, 0, 0, 0, 0};
+
+    private static boolean hasPrefix(byte[] address, byte[] prefix) {
+        for (int i = 0; i < prefix.length; i++) {
+            if (address[i] != prefix[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public boolean isNonPublicAddress(InetAddress address) {
         if (address.isLoopbackAddress() || address.isAnyLocalAddress() || address.isLinkLocalAddress()
                 || address.isSiteLocalAddress() || address.isMulticastAddress()) {
@@ -545,10 +559,10 @@ public class UtilityMethods {
         if (address instanceof Inet4Address) {
             int first = b[0] & 0xFF;
             int second = b[1] & 0xFF;
-            return first == 0 || (first == 100 && second >= 64 && second <= 127);
+            return first == 0 || first >= 240 || (first == 100 && second >= 64 && second <= 127);
         }
         if (address instanceof Inet6Address) {
-            return (b[0] & 0xFE) == 0xFC;
+            return (b[0] & 0xFE) == 0xFC || hasPrefix(b, IPV4_COMPATIBLE_PREFIX) || hasPrefix(b, NAT64_PREFIX);
         }
         return false;
     }

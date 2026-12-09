@@ -1,7 +1,6 @@
 package com.dia.controller;
 
 import com.dia.controller.dto.ConformanceIssueDto;
-import com.dia.controller.data.UrlMultipartFile;
 import com.dia.controller.dto.ApiResponseDto;
 import com.dia.controller.dto.ConversionResponseDto;
 import com.dia.controller.dto.DetailedReportCsvRequestDto;
@@ -11,7 +10,6 @@ import com.dia.enums.ErrorCode;
 import com.dia.enums.FileFormat;
 import com.dia.exception.*;
 import com.dia.service.*;
-import com.dia.utility.UtilityMethods;
 import com.dia.validation.ValidationSeverity;
 import com.dia.validation.data.DetailedValidationReportDto;
 import com.dia.validation.data.ISMDValidationReport;
@@ -21,7 +19,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.jena.ontology.OntModel;
 import org.slf4j.MDC;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -29,18 +26,10 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.multipart.MultipartHttpServletRequest;
-import org.springframework.util.unit.DataSize;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.InetAddress;
-import java.net.URL;
-import java.net.UnknownHostException;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -54,23 +43,12 @@ import static com.dia.enums.FileFormat.*;
 @Slf4j
 public class ConverterController {
 
-    private static final Duration DOWNLOAD_TIMEOUT = Duration.ofSeconds(30);
-    private static final Set<String> ALLOWED_PROTOCOLS = Set.of("https");
-
     private final ConverterService converterService;
     private final ValidationService validationService;
     private final ValidationReportService validationReportService;
     private final DetailedValidationReportService detailedValidationReportService;
     private final com.dia.validation.config.ValidationConfiguration validationConfiguration;
-
-    private final HttpClient httpClient = HttpClient.newBuilder()
-            .connectTimeout(DOWNLOAD_TIMEOUT)
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .build();
-
-    /** Same cap as multipart uploads, so a fileUrl download cannot bypass it. */
-    @Value("${spring.servlet.multipart.max-file-size:10MB}")
-    private DataSize maxDownloadSize = DataSize.ofMegabytes(10);
+    private final UrlFileDownloader urlFileDownloader;
 
     @Operation(
             summary = "Konverze slovníku ze souboru nebo URL do formátu dle OFN a jeho export dle parametrů,",
@@ -110,7 +88,7 @@ public class ConverterController {
         MultipartFile processedFile = file;
 
         if (fileUrl != null) {
-            processedFile = downloadAsMultipartFile(fileUrl);
+            processedFile = urlFileDownloader.download(fileUrl);
         }
 
         if (processedFile == null || processedFile.isEmpty()) {
@@ -494,69 +472,5 @@ public class ConverterController {
             cleaned = "validation-report";
         }
         return cleaned.length() > 100 ? cleaned.substring(0, 100) : cleaned;
-    }
-
-    private MultipartFile downloadAsMultipartFile(String fileUrl) throws Exception {
-        URL url = UtilityMethods.validateUrl(fileUrl, ALLOWED_PROTOCOLS);
-
-        performSecurityChecks(url);
-
-        log.info("Downloading file from URL: {}", fileUrl);
-
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(url.toURI())
-                .timeout(DOWNLOAD_TIMEOUT)
-                .GET()
-                .build();
-
-        HttpResponse<InputStream> response = httpClient.send(request,
-                HttpResponse.BodyHandlers.ofInputStream());
-
-        byte[] fileContent;
-        try (InputStream body = response.body()) {
-            if (response.statusCode() != 200) {
-                throw new UrlDownloadException("Chyba při stahování souboru z URL. HTTP " + response.statusCode());
-            }
-            long maxBytes = maxDownloadSize.toBytes();
-            long declared = response.headers().firstValueAsLong("content-length").orElse(-1L);
-            if (declared > maxBytes) {
-                throw new UrlDownloadException(tooLargeMessage());
-            }
-            fileContent = body.readNBytes((int) Math.min(Integer.MAX_VALUE - 8L, maxBytes + 1));
-            if (fileContent.length > maxBytes) {
-                throw new UrlDownloadException(tooLargeMessage());
-            }
-        }
-
-        if (fileContent.length == 0) {
-            throw new UrlDownloadException("Stažený soubor je prázdný.");
-        }
-
-        String filename = UtilityMethods.extractFilenameFromUrl(url);
-
-        log.info("Soubor úspěšně stažen: název={}, velikost={}", filename, fileContent.length);
-
-        return new UrlMultipartFile(fileContent, filename,
-                UtilityMethods.extractContentType(response.headers(), filename));
-    }
-
-    private String tooLargeMessage() {
-        return "Stažený soubor překračuje maximální povolenou velikost " + maxDownloadSize.toMegabytes() + " MB.";
-    }
-
-    private void performSecurityChecks(URL url) throws UnknownHostException {
-        if ("localhost".equalsIgnoreCase(url.getHost())) {
-            throw new UrlDownloadException("Přístup k localhost není povolen.");
-        }
-        for (InetAddress address : InetAddress.getAllByName(url.getHost())) {
-            if (UtilityMethods.isNonPublicAddress(address)) {
-                throw new UrlDownloadException("Přístup k privátním IP adresám není povolen.");
-            }
-        }
-
-        int port = url.getPort() == -1 ? url.getDefaultPort() : url.getPort();
-        if (port != 80 && port != 443) {
-            log.warn("Nestandardní port detekován: {}", port);
-        }
     }
 }

@@ -71,6 +71,9 @@ class ConverterControllerIntegrationTest {
     @MockitoBean
     private DetailedValidationReportService detailedValidationReportService;
 
+    @MockitoBean
+    private com.dia.service.UrlFileDownloader urlFileDownloader;
+
 
     @MockitoBean
     private com.dia.validation.config.ValidationConfiguration validationConfiguration;
@@ -234,6 +237,23 @@ class ConverterControllerIntegrationTest {
         } else {
             verify(converterService).exportToTurtle(eq(FileFormat.ARCHI_XML), any());
         }
+    }
+
+    /** A fileUrl goes through the guarded downloader; its rejection is a 400, never an IO_ERROR. */
+    @Test
+    void fileUrl_rejectedByDownloader_400UrlRejected() throws Exception {
+        when(urlFileDownloader.download("https://[::1]/slovnik.ttl"))
+                .thenThrow(new com.dia.exception.UrlDownloadException("Soubor z uvedené URL nelze stáhnout."));
+
+        MvcResult result = mockMvc.perform(multipart("/api/converter/convert")
+                        .param("fileUrl", "https://[::1]/slovnik.ttl"))
+                .andExpect(status().isBadRequest())
+                .andReturn();
+
+        assertTrue(result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8)
+                .contains("UPLOAD_URL_REJECTED"));
+        verify(urlFileDownloader).download("https://[::1]/slovnik.ttl");
+        verifyNoInteractions(converterService, validationService);
     }
 
     @Test
