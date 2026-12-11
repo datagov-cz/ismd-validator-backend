@@ -1,6 +1,8 @@
 package com.dia.controller;
 
+import com.dia.conversion.data.TransformationResult;
 import com.dia.service.ValidationService;
+import com.dia.validation.data.ISMDValidationReport;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.jena.rdf.model.Model;
@@ -23,11 +25,16 @@ import java.io.InputStream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** The tool's upload conversion on real fixtures, with the validator's own error gate switched on. */
+/**
+ * The tool's upload conversion on real fixtures, with the validator's own error gate switched on. Validation is
+ * stubbed to report an ERROR where the gate needs one, so the tests do not depend on which rules are enabled.
+ */
 @SpringBootTest(properties = "validation.rules.enable-ontology-violation-download=false")
 @ActiveProfiles("test")
 @AutoConfigureMockMvc
@@ -47,6 +54,9 @@ class UploadConversionControllerTest {
     @Test
     void excelTheGateRefuses_isConvertedForUpload_withoutValidation() throws Exception {
         MockMultipartFile file = fixture("testExcelProject_no-lkod.xlsx", null);
+        // An ERROR whatever rules are switched on, so the gate on /convert refuses the file.
+        doReturn(ISMDValidationReport.error("pravidlo selhalo")).when(validationService)
+                .validate(any(TransformationResult.class));
 
         JsonNode gated = json.readTree(mockMvc.perform(multipart("/api/converter/convert").file(file)
                         .param("output", "ttl").param("includeDetailedReport", "false"))
