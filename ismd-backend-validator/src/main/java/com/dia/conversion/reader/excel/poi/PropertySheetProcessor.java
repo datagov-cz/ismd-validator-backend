@@ -40,7 +40,7 @@ public class PropertySheetProcessor extends BaseSheetProcessor<List<PropertyData
         Row headerRow = findHeaderRow(sheet);
         if (headerRow == null) {
             log.error("No header row found in Property sheet: sheetName={}", sheet.getSheetName());
-            throw new ExcelReadingException("No header row found in Vlastnosti sheet.");
+            throw new ExcelReadingException("List „Vlastnosti“ nemá řádek se záhlavím sloupců. Použijte šablonu z metodiky popisu dat.");
         }
         log.debug("Header row found at row={}", headerRow.getRowNum());
 
