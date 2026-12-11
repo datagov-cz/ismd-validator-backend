@@ -38,6 +38,32 @@ Swagger UI: `/validujeme/swagger-ui.html` · OpenAPI: `/validujeme/v3/api-docs`
 | `VALIDATION_RULES_ENABLE_ONTOLOGY_VIOLATION_DOWNLOAD` | `false` | **Keep `false` in production.** `true` returns output even when validation has ERRORs. |
 | `JAVA_TOOL_OPTIONS` | set by Terraform | e.g. `-javaagent:/app/applicationinsights-agent.jar`. The heap is set separately (`MaxRAMPercentage=70`) in the ENTRYPOINT. |
 | `APPLICATIONINSIGHTS_CONNECTION_STRING` | set by Terraform | App Insights destination, used only when the agent is enabled. |
+| `SPRING_APPLICATION_JSON` | empty | Overrides any property, including the switches for individual validation rules (see below). |
+
+### Turning validation rules on and off
+
+Each rule is switched with `validation.rules.enabled[<rule>]`, where `<rule>` is the rule file name without `.ttl`
+(see `src/main/resources/validation/rules/`). The defaults are in `application.properties` and
+`application-<profile>.properties`. To override them per environment without a rebuild, set `SPRING_APPLICATION_JSON`.
+In Azure this is managed in `ismd-infrastructure`: edit `validator_validation_rules` in
+`environments/<env>/terraform.tfvars` and apply; Terraform renders it into this env var. Example value:
+
+```json
+{
+  "validation.rules.enabled[local-charakteristika-hodnota-regex]": false,
+  "validation.rules.enabled[local-název-pojmu]": true
+}
+```
+
+- Plain env vars such as `VALIDATION_RULES_ENABLED_...` cannot express these keys: rule names contain dashes and
+  Czech characters. Inside JSON both are fine, and so is the `[...]` bracket form.
+- `SPRING_APPLICATION_JSON` takes priority over both properties files. Rules not listed keep their defaults.
+- Rules are loaded at startup, so a change takes effect after a restart (changing a Container App env var
+  creates a new revision, which restarts the app).
+- Startup fails if a rule enabled here does not exist, so a typo shows up immediately instead of silently
+  validating with fewer rules. The startup log lists every rule as `ENABLED` or `DISABLED`.
+- Tests follow the same properties files: tests for a disabled rule are skipped
+  (`@EnabledIfRulesEnabled`), and the golden test ignores that rule's results.
 
 Outbound network used at runtime:
 
