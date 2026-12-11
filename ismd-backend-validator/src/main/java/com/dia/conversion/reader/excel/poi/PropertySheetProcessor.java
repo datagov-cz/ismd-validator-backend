@@ -110,21 +110,4 @@ public class PropertySheetProcessor extends BaseSheetProcessor<List<PropertyData
         return propertyData;
     }
 
-    private Integer findColumnIndex(String mappingKey, Map<String, Integer> columnMap) {
-        Integer index = columnMap.get(mappingKey);
-        if (index != null) {
-            return index;
-        }
-
-        for (Map.Entry<String, Integer> entry : columnMap.entrySet()) {
-            String excelColumnName = entry.getKey();
-            if (mappingKey.contains(excelColumnName) || excelColumnName.contains(mappingKey)) {
-                log.debug("Found partial column match: mappingKey='{}' matches excelColumn='{}'", mappingKey, excelColumnName);
-                return entry.getValue();
-            }
-        }
-
-        log.debug("No column mapping found for key: '{}'", mappingKey);
-        return null;
-    }
 }
