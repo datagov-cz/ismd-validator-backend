@@ -3,6 +3,11 @@
 @prefix z111: <https://slovník.gov.cz/legislativní/sbírka/111/2009/pojem/> .
 
 # Error rule: Concept characteristic value must match OFN regex pattern
+#
+# OFN slovníky expects a legal provision as an e-Sbírka ELI IRI, e.g.
+#   https://opendata.eselpoint.cz/esel-esb/eli/cz/sb/1999/106/2024-01-01/dokument/norma/cast_1/par_3a/odst_3
+# The converter writes the opendata.eselpoint.gov.cz host, so both hosts are accepted. The legacy
+# https://slovník.gov.cz/legislativní/ IRIs stay accepted for vocabularies that still use them.
 <https://slovník.gov.cz/shacl/lokální/charakteristika-hodnota-regex>
     a sh:NodeShape ;
     sh:targetClass slovníky:pojem ;
@@ -18,13 +23,10 @@
             SELECT $this ?value
             WHERE {
                 $this a slovníky:pojem .
-                {
-                    $this slovníky:definující-ustanovení ?value .
-                    FILTER(!STRSTARTS(STR(?value), "https://slovník.gov.cz/legislativní/"))
-                } UNION {
-                    $this slovníky:související-ustanovení ?value .
-                    FILTER(!STRSTARTS(STR(?value), "https://slovník.gov.cz/legislativní/"))
-                }
+                $this slovníky:definující-ustanovení|slovníky:související-ustanovení ?value .
+                FILTER(!REGEX(STR(?value),
+                    "^https://opendata[.]eselpoint([.]gov)?[.]cz/esel-esb/eli/cz/sb/[0-9]{4}/[^/]+/[0-9]{4}-[0-9]{2}-[0-9]{2}/dokument/norma(/[^/]+)*$"))
+                FILTER(!STRSTARTS(STR(?value), "https://slovník.gov.cz/legislativní/"))
             }
         """ ;
     ] .

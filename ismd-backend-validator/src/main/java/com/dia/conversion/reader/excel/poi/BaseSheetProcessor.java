@@ -2,6 +2,7 @@ package com.dia.conversion.reader.excel.poi;
 
 import com.dia.conversion.reader.excel.mapper.ColumnMappingRegistry;
 import com.dia.exception.ExcelReadingException;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
@@ -97,14 +98,41 @@ public abstract class BaseSheetProcessor<T> {
     }
 
     /**
-     * Header columns that no mapping reads (matched the way the processors match: exactly, or one
-     * name containing the other). Their values are not converted.
+     * The column a mapping key reads: the header equal to the key, else the shortest header that
+     * contains it (headers may carry a suffix, e.g. "Instance definovány číselníkem (IRI číselníku)").
+     * A header shorter than the key never matches: otherwise the "Typ" column would also be read as
+     * "Typ obsahu údaje".
+     */
+    protected Integer findColumnIndex(String mappingKey, Map<String, Integer> columnMap) {
+        Integer index = columnMap.get(mappingKey);
+        if (index != null) {
+            return index;
+        }
+        return columnMap.entrySet().stream()
+                .filter(entry -> headerMatches(entry.getKey(), mappingKey))
+                .min(Comparator.comparingInt((Map.Entry<String, Integer> entry) -> entry.getKey().length())
+                        .thenComparing(Map.Entry::getValue))
+                .map(entry -> {
+                    log.debug("Found partial column match: mappingKey='{}' matches excelColumn='{}'",
+                            mappingKey, entry.getKey());
+                    return entry.getValue();
+                })
+                .orElse(null);
+    }
+
+    private static boolean headerMatches(String header, String mappingKey) {
+        return header.equals(mappingKey) || header.contains(mappingKey);
+    }
+
+    /**
+     * Header columns that no mapping reads (matched the way {@link #findColumnIndex} matches).
+     * Their values are not converted.
      */
     protected Map<String, Integer> unmappedColumns(Map<String, Integer> columnMap, Set<String> mappingKeys) {
         Map<String, Integer> unmapped = new LinkedHashMap<>();
         columnMap.forEach((column, index) -> {
             boolean mapped = mappingKeys.stream()
-                    .anyMatch(key -> key.equals(column) || key.contains(column) || column.contains(key));
+                    .anyMatch(key -> headerMatches(column, key));
             if (!mapped) {
                 unmapped.put(column, index);
             }

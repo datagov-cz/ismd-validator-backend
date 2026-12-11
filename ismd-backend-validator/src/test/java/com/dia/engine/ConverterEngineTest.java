@@ -139,7 +139,8 @@ class ConverterEngineTest {
                     () -> converterEngine.processArchiFile(content));
 
             // Verify exception message
-            assertEquals("Během čtení souboru došlo k chybě.", thrown.getMessage());
+            assertEquals("Soubor se nepodařilo přečíst jako export slovníku z Archi. Zkontrolujte, že model odpovídá "
+                    + "šabloně z metodiky popisu dat.", thrown.getMessage());
 
             // Check error log
             assertTrue(listAppender.list.stream().anyMatch(event ->
@@ -174,8 +175,8 @@ class ConverterEngineTest {
             ConversionException thrown = assertThrows(ConversionException.class,
                     () -> converterEngine.processArchiFile(content));
 
-            // Verify exception message
-            assertEquals("Během konverze Archi souboru došlo k nečekané chybě.", thrown.getMessage());
+            // The transformer's own reason reaches the caller
+            assertSame(ce, thrown);
         }
 
         @Test
@@ -196,6 +197,45 @@ class ConverterEngineTest {
     }
 
     // ========== processExcelFile ==========
+    @Nested
+    class XmlReadFailureTests {
+
+        @Test
+        void brokenXml_namesLineAndColumn() throws Exception {
+            String content = "<xml>";
+            when(archiReader.readArchiFromString(content)).thenThrow(new FileParsingException("XML",
+                    new org.xml.sax.SAXParseException("XML document structures must start and end", null, null, 1203, 17)));
+
+            FileParsingException thrown = assertThrows(FileParsingException.class,
+                    () -> converterEngine.processArchiFile(content));
+
+            assertEquals("Soubor není platný XML dokument (chyba na řádku 1203, ve sloupci 17). Soubor je pravděpodobně "
+                    + "neúplný nebo poškozený; exportujte model z Archi znovu.", thrown.getMessage());
+        }
+
+        @Test
+        void contentReason_reachesTheCallerUnchanged() throws Exception {
+            MultipartFile file = mock(MultipartFile.class);
+            byte[] bytes = "<xmi/>".getBytes();
+            FileContentException missingPackage = new FileContentException("Export neobsahuje balíček.");
+            when(file.getBytes()).thenReturn(bytes);
+            when(eaReader.readXmiFromBytes(bytes)).thenThrow(missingPackage);
+
+            assertSame(missingPackage, assertThrows(FileContentException.class, () -> converterEngine.processEAFile(file)));
+        }
+
+        @Test
+        void excelReason_reachesTheCallerUnchanged() throws Exception {
+            MultipartFile file = mock(MultipartFile.class);
+            InputStream in = mock(InputStream.class);
+            ExcelReadingException missingSheet = new ExcelReadingException("Sešit neobsahuje list „Vztahy“.");
+            when(file.getInputStream()).thenReturn(in);
+            when(excelReader.readOntologyFromExcel(in)).thenThrow(missingSheet);
+
+            assertSame(missingSheet, assertThrows(ExcelReadingException.class, () -> converterEngine.processExcelFile(file)));
+        }
+    }
+
     @Nested
     class ProcessExcelFileTests {
 
@@ -269,7 +309,7 @@ class ConverterEngineTest {
                     () -> converterEngine.processExcelFile(mockFile));
 
             // Verify wrapped exception
-            assertEquals("Během čtení souboru došlo k nečekané chybě.", thrown.getMessage());
+            assertEquals("Během čtení sešitu došlo k nečekané chybě.", thrown.getMessage());
             assertSame(runtimeException, thrown.getCause());
 
             // Check error log
@@ -377,7 +417,8 @@ class ConverterEngineTest {
                     () -> converterEngine.processEAFile(mockFile));
 
             // Verify wrapped exception
-            assertEquals("Během čtení souboru došlo k chybě.", thrown.getMessage());
+            assertEquals("Soubor se nepodařilo přečíst jako export slovníku z Enterprise Architect. Zkontrolujte, "
+                    + "že model odpovídá šabloně z metodiky popisu dat.", thrown.getMessage());
             assertSame(runtimeException, thrown.getCause());
 
             // Check error log

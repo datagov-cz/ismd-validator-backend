@@ -4,6 +4,7 @@ import com.dia.conversion.data.*;
 import com.dia.conversion.reader.excel.mapper.ColumnMapping;
 import com.dia.conversion.reader.excel.mapper.ColumnMappingRegistry;
 import com.dia.conversion.reader.excel.poi.*;
+import com.dia.exception.ConversionException;
 import com.dia.exception.ExcelReadingException;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.Sheet;
@@ -18,7 +19,9 @@ import java.io.InputStream;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -49,13 +52,21 @@ public class ExcelReader {
 
     public OntologyData readOntologyFromExcel(InputStream inputStream) throws ExcelReadingException {
         OntologyData.Builder builder;
-        try (inputStream; Workbook workbook = workbookProcessor.openWorkbook(inputStream)) {
+        Workbook opened;
+        try (inputStream) {
+            opened = workbookProcessor.openWorkbook(inputStream);
+        } catch (Exception e) {
+            throw new ExcelReadingException("Soubor není platný sešit Excel (.xlsx). Uložte jej v Excelu jako "
+                    + "„Sešit Excelu (*.xlsx)“ a nahrajte znovu.", e);
+        }
+        try (Workbook workbook = opened) {
             builder = OntologyData.builder();
 
             VocabularyMetadata metadata = processVocabularySheet(workbook);
             readLastModified(workbook)
                     .ifPresent(modified -> metadata.setDateOfModification(TemporalValues.toDateTimeStamp(modified)));
-            List<ClassData> classes = processClassesSheet(workbook);
+            Map<String, String> invalidClassTypes = new HashMap<>();
+            List<ClassData> classes = processClassesSheet(workbook, invalidClassTypes);
             List<PropertyData> properties = processPropertiesSheet(workbook);
             List<RelationshipData> relationships = processRelationshipsSheet(workbook);
             List<HierarchyData> hierarchies = extractHierarchiesFromData(classes, properties);
@@ -67,10 +78,12 @@ public class ExcelReader {
                     .hierarchies(hierarchies);
 
             OntologyData data = builder.build();
-            validator.validateOntologyData(data);
+            validator.validateOntologyData(data, invalidClassTypes);
             return data;
+        } catch (ExcelReadingException | ConversionException e) {
+            throw e;
         } catch (Exception e) {
-            throw new ExcelReadingException("Failed to read ontology from Excel.", e);
+            throw new ExcelReadingException("Během čtení sešitu došlo k nečekané chybě.", e);
         }
     }
 
@@ -88,34 +101,35 @@ public class ExcelReader {
 
     private VocabularyMetadata processVocabularySheet(Workbook workbook) throws ExcelReadingException {
         if (!workbookProcessor.hasSheet(workbook, SLOVNIK)) {
-            throw new ExcelReadingException("Workbook does not have Slovník sheet.");
+            throw missingSheet(SLOVNIK);
         }
         Sheet sheet = workbookProcessor.getSheet(workbook, SLOVNIK);
         return new VocabularySheetProcessor(mappingRegistry).process(sheet);
     }
 
-    private List<ClassData> processClassesSheet(Workbook workbook) throws ExcelReadingException {
+    private List<ClassData> processClassesSheet(Workbook workbook, Map<String, String> invalidClassTypes)
+            throws ExcelReadingException {
         if (!workbookProcessor.hasSheet(workbook, SUBJEKTY_OBJEKTY_PRAVA)) {
             log.debug("Available sheets in workbook:");
             for (int i = 0; i < workbook.getNumberOfSheets(); i++) {
                 String sheetName = workbook.getSheetName(i);
                 log.debug("  Sheet {}: '{}'", i, sheetName);
             }
-            throw new ExcelReadingException("Workbook does not have Subjekty a objekty práva sheet.");
+            throw missingSheet(SUBJEKTY_OBJEKTY_PRAVA);
         }
         Sheet sheet = workbookProcessor.getSheet(workbook, SUBJEKTY_OBJEKTY_PRAVA);
         List<ClassData> classes = new ClassSheetProcessor(mappingRegistry).process(sheet);
 
         log.debug("ClassSheetProcessor returned {} classes", classes.size());
 
-        List<ClassData> validClasses = validateAndFilterClassTypes(classes);
+        List<ClassData> validClasses = validateAndFilterClassTypes(classes, invalidClassTypes);
 
         log.debug("After validation, {} valid classes remain", validClasses.size());
 
         return validClasses;
     }
 
-    private List<ClassData> validateAndFilterClassTypes(List<ClassData> classes) {
+    private List<ClassData> validateAndFilterClassTypes(List<ClassData> classes, Map<String, String> invalidClassTypes) {
         log.debug("Validating and filtering types for {} classes", classes.size());
 
         List<ClassData> validClasses = new ArrayList<>();
@@ -143,12 +157,14 @@ public class ExcelReader {
                 }
                 case EMPTY_TYPE -> {
                     emptyTypeCount++;
+                    invalidClassTypes.put(className, "");
                     skippedClasses.add(String.format("'%s' (empty type)", className));
                     log.warn("Skipping class '{}' with empty type. Expected: {}",
                             className, String.join(" or ", VALID_CLASS_TYPES));
                 }
                 case INVALID_TYPE -> {
                     invalidTypeCount++;
+                    invalidClassTypes.put(className, type.trim());
                     skippedClasses.add(String.format("'%s' (invalid type: '%s')", className, type));
                     log.warn("Skipping class '{}' with invalid type '{}'. Expected: {}",
                             className, type, String.join(" or ", VALID_CLASS_TYPES));
@@ -188,9 +204,14 @@ public class ExcelReader {
                 String.format("Class '%s' has valid type '%s'", className, trimmedType));
     }
 
+    private static ExcelReadingException missingSheet(String sheetName) {
+        return new ExcelReadingException("Sešit neobsahuje list „" + sheetName
+                + "“. Použijte šablonu z metodiky popisu dat a názvy listů neměňte.");
+    }
+
     private List<PropertyData> processPropertiesSheet(Workbook workbook) throws ExcelReadingException {
         if (!workbookProcessor.hasSheet(workbook, VLASTNOSTI)) {
-            throw new ExcelReadingException("Workbook does not have Vlastnosti sheet.");
+            throw missingSheet(VLASTNOSTI);
         }
         Sheet sheet = workbookProcessor.getSheet(workbook, VLASTNOSTI);
         return new PropertySheetProcessor(mappingRegistry).process(sheet);
@@ -198,7 +219,7 @@ public class ExcelReader {
 
     private List<RelationshipData> processRelationshipsSheet(Workbook workbook) throws ExcelReadingException {
         if (!workbookProcessor.hasSheet(workbook, VZTAHY)) {
-            throw new ExcelReadingException("Workbook does not have Vztahy sheet.");
+            throw missingSheet(VZTAHY);
         }
         Sheet sheet = workbookProcessor.getSheet(workbook, VZTAHY);
         return new RelationshipSheetProcessor(mappingRegistry).process(sheet);

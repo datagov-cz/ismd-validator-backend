@@ -1,6 +1,7 @@
 package com.dia.conversion.reader.ea;
 
 import com.dia.conversion.data.*;
+import com.dia.exception.FileContentException;
 import com.dia.exception.FileParsingException;
 import com.dia.utility.TemporalValues;
 import com.dia.utility.UtilityMethods;
@@ -64,7 +65,8 @@ public class EnterpriseArchitectReader {
 
         Element vocabularyPackage = findVocabularyPackageInMainModel(index);
         if (vocabularyPackage == null) {
-            throw new FileParsingException("No package with stereotype 'slovnikyPackage' found in the document");
+            throw new FileContentException("Export z Enterprise Architect neobsahuje balíček se stereotypem "
+                    + "„slovnikyPackage“. Slovník musí být v balíčku vytvořeném podle šablony z metodiky popisu dat.");
         }
 
         String vocabularyPackageId = vocabularyPackage.getAttribute(XMI_ID);

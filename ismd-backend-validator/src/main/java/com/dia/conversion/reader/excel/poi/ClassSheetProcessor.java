@@ -40,7 +40,7 @@ public class ClassSheetProcessor extends BaseSheetProcessor<List<ClassData>> {
         Row headerRow = findHeaderRow(sheet);
         if (headerRow == null) {
             log.error("No header row found in Class sheet: sheetName={}", sheet.getSheetName());
-            throw new ExcelReadingException("No header row found in Subjekty a objekty práva sheet");
+            throw new ExcelReadingException("List „Subjekty a objekty práva“ nemá řádek se záhlavím sloupců. Použijte šablonu z metodiky popisu dat.");
         }
         log.debug("Header row found at row={}", headerRow.getRowNum());
 
@@ -116,21 +116,4 @@ public class ClassSheetProcessor extends BaseSheetProcessor<List<ClassData>> {
         return classData;
     }
 
-    private Integer findColumnIndex(String mappingKey, Map<String, Integer> columnMap) {
-        Integer index = columnMap.get(mappingKey);
-        if (index != null) {
-            return index;
-        }
-
-        for (Map.Entry<String, Integer> entry : columnMap.entrySet()) {
-            String excelColumnName = entry.getKey();
-            if (mappingKey.contains(excelColumnName) || excelColumnName.contains(mappingKey)) {
-                log.debug("Found partial column match: mappingKey='{}' matches excelColumn='{}'", mappingKey, excelColumnName);
-                return entry.getValue();
-            }
-        }
-
-        log.debug("No column mapping found for key: '{}'", mappingKey);
-        return null;
-    }
 }

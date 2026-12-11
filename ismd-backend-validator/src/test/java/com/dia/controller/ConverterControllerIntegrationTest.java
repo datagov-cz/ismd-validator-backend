@@ -89,6 +89,10 @@ class ConverterControllerIntegrationTest {
         );
     }
 
+    private static final String UNSUPPORTED_INPUT = "Nepodporovaný formát souboru. Nahrajte sešit Excel (.xlsx), "
+            + "export z Archi (.xml), export z Enterprise Architect (.xml, .xmi) nebo slovník v Turtle (.ttl). "
+            + "Soubor XML musí být export modelu, ne jiný dokument XML.";
+
     static Stream<Arguments> fileValidationProvider() {
         return Stream.of(
                 Arguments.of("Empty file",
@@ -96,10 +100,10 @@ class ConverterControllerIntegrationTest {
                         400, ErrorCode.UPLOAD_FILE_MISSING, "Nebyl vložen žádný soubor."),
                 Arguments.of("Oversized file",
                         new MockMultipartFile("file", "large.xml", "application/xml", new byte[5_242_881]),
-                        415, ErrorCode.UNSUPPORTED_FORMAT, "Nepodporovaný formát souboru."), // Springboot has global file size limit that throws 415
+                        415, ErrorCode.UNSUPPORTED_FORMAT, UNSUPPORTED_INPUT), // Springboot has global file size limit that throws 415
                 Arguments.of("Unsupported format",
                         new MockMultipartFile("file", "test.pdf", "application/pdf", "PDF content".getBytes()),
-                        415, ErrorCode.UNSUPPORTED_FORMAT, "Nepodporovaný formát souboru.")
+                        415, ErrorCode.UNSUPPORTED_FORMAT, UNSUPPORTED_INPUT)
         );
     }
 
@@ -769,6 +773,28 @@ class ConverterControllerIntegrationTest {
         assertTrue(body.at("/data/output").isNull());
         assertEquals("VOCABULARY_INVALID", body.at("/data/conformanceIssues/0/kind").asText());
         verify(converterService, never()).exportToJson(any(), any());
+    }
+
+    @Test
+    void duplicateConceptNames_rejectWholeRequest400_withEveryDuplicate() throws Exception {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "test.xml", "application/xml", minimalArchiXML.getBytes(StandardCharsets.UTF_8));
+        when(converterService.processArchiFile(anyString())).thenThrow(new com.dia.exception.DuplicateConceptNamesException(
+                List.of(new com.dia.conversion.transformer.DuplicateConceptNames.Duplicate("Řidič", "cs",
+                        List.of("https://slovník.gov.cz/x/pojem/řidič", "https://slovník.gov.cz/x/pojem/řidič-2")))));
+
+        MvcResult result = mockMvc.perform(multipart("/api/converter/convert").file(file))
+                .andExpect(status().isBadRequest())
+                .andReturn();
+
+        JsonNode body = objectMapper.readTree(result.getResponse().getContentAsString());
+        assertFalse(body.get("success").asBoolean());
+        assertEquals(ErrorCode.VOCABULARY_DUPLICATE_CONCEPT_NAMES.name(), body.get("errorCode").asText());
+        assertEquals("Slovník obsahuje více pojmů se stejným názvem: „Řidič“ (2×). Každý pojem musí mít ve slovníku "
+                + "jedinečný název.", body.get("message").asText());
+        assertEquals("Řidič", body.at("/data/duplicates/0/name").asText());
+        assertEquals(2, body.at("/data/duplicates/0/conceptIris").size());
+        verify(converterService, never()).exportToTurtle(any(), any());
     }
 
     @Test
