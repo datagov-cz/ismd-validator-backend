@@ -47,7 +47,7 @@ class NonConformingInputTest {
         assertThat(transformer.exportToJson(result)).contains(P + "hmotnost").doesNotContain(P + "barva");
         assertThat(transformer.exportToTurtle(result)).contains("hmotnost").doesNotContain("barva");
         assertThat(result.model().containsResource(result.model().createResource(P + "barva"))).isFalse();
-        assertThat(result.getOntModel().containsResource(result.model().createResource(P + "barva"))).isFalse();
+        assertThat(result.model().containsResource(result.model().createResource(P + "barva"))).isFalse();
 
         assertThat(result.conformanceIssues())
                 .filteredOn(issue -> issue.kind() == ConformanceIssue.Kind.CONCEPT_EXCLUDED)

@@ -14,7 +14,6 @@ import com.dia.validation.data.ISMDValidationReport;
 import com.dia.enums.ValidationTiming;
 import com.dia.validation.engine.SHACLRuleEngine;
 import com.dia.validation.global.GlobalValidationEngine;
-import org.apache.jena.ontology.OntModel;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.riot.Lang;
@@ -63,7 +62,7 @@ class ValidationServiceImplTest {
     private TransformationResult transformationResult;
 
     @Mock
-    private OntModel ontModel;
+    private Model ontModel;
 
     @Mock
     private Model model;
@@ -88,7 +87,7 @@ class ValidationServiceImplTest {
     @Test
     void testValidate_WithDefaultTiming() {
         // Arrange
-        when(transformationResult.getOntModel()).thenReturn(ontModel);
+        when(transformationResult.model()).thenReturn(ontModel);
 
         // Act
         ISMDValidationReport result = validationService.validate(transformationResult);
@@ -103,7 +102,7 @@ class ValidationServiceImplTest {
     @Test
     void testValidate_mergesGlobalResultsWithPrefix() {
         // Arrange: a real local report + a real global report from the corpus engine.
-        when(transformationResult.getOntModel()).thenReturn(ontModel);
+        when(transformationResult.model()).thenReturn(ontModel);
         ValidationResult local = new ValidationResult(
                 ValidationSeverity.WARNING, "Local finding", "local-rule", "n1", null, null);
         ValidationResult global = new ValidationResult(
@@ -128,7 +127,7 @@ class ValidationServiceImplTest {
 
     @Test
     void testValidate_carriesGlobalStatus_whenGlobalHasNoResults() {
-        when(transformationResult.getOntModel()).thenReturn(ontModel);
+        when(transformationResult.model()).thenReturn(ontModel);
         when(shaclEngine.validate(any(Model.class)))
                 .thenReturn(new ISMDValidationReport(List.of(), java.time.Instant.now()));
         when(globalEngine.validate(any(Model.class)))
@@ -142,7 +141,7 @@ class ValidationServiceImplTest {
 
     @Test
     void testValidate_carriesGlobalStatus_whenResultsAreMerged() {
-        when(transformationResult.getOntModel()).thenReturn(ontModel);
+        when(transformationResult.model()).thenReturn(ontModel);
         when(shaclEngine.validate(any(Model.class)))
                 .thenReturn(new ISMDValidationReport(List.of(), java.time.Instant.now()));
         ValidationResult global = new ValidationResult(
@@ -160,7 +159,7 @@ class ValidationServiceImplTest {
     @Test
     void testValidate_WithSpecificTiming_BeforeExport() {
         // Arrange
-        when(transformationResult.getOntModel()).thenReturn(ontModel);
+        when(transformationResult.model()).thenReturn(ontModel);
 
         // Act
         ISMDValidationReport result = validationService.validate(transformationResult, ValidationTiming.BEFORE_EXPORT);
@@ -185,7 +184,7 @@ class ValidationServiceImplTest {
     @Test
     void testValidate_JsonExportConversionFails() {
         // Arrange
-        when(transformationResult.getOntModel()).thenReturn(ontModel);
+        when(transformationResult.model()).thenReturn(ontModel);
 
         doThrow(new RuntimeException("JSON-LD conversion failed"))
                 .when(ontModel).write(any(StringWriter.class), eq("JSON-LD"));
@@ -426,7 +425,7 @@ class ValidationServiceImplTest {
     @Test
     void testValidate_ExceptionHandling() {
         // Arrange
-        when(transformationResult.getOntModel()).thenThrow(new RuntimeException("Unexpected error"));
+        when(transformationResult.model()).thenThrow(new RuntimeException("Unexpected error"));
 
         // Act
         ISMDValidationReport result = validationService.validate(transformationResult, ValidationTiming.BEFORE_EXPORT);

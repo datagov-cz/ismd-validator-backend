@@ -2,10 +2,7 @@ package com.dia.conversion.data;
 
 import com.dia.ofn.ConformanceIssue;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import org.apache.jena.ontology.OntModel;
-import org.apache.jena.ontology.OntModelSpec;
 import org.apache.jena.rdf.model.Model;
-import org.apache.jena.rdf.model.ModelFactory;
 
 import java.util.List;
 
@@ -22,10 +19,5 @@ public record TransformationResult(ObjectNode document, Model model, List<Confor
 
     public TransformationResult {
         conformanceIssues = List.copyOf(conformanceIssues);
-    }
-
-    /** The model as an {@link OntModel} view (no inference), for callers that need one. */
-    public OntModel getOntModel() {
-        return ModelFactory.createOntologyModel(OntModelSpec.OWL_MEM, model);
     }
 }

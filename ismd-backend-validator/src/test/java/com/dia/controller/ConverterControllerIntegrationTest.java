@@ -17,7 +17,7 @@ import com.dia.validation.data.ISMDValidationReport;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.apache.jena.ontology.OntModel;
+import org.apache.jena.rdf.model.Model;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -165,9 +165,9 @@ class ConverterControllerIntegrationTest {
         // Create a mock ConversionResult with a transformation result
         mockConversionResult = mock(ConversionResult.class);
         TransformationResult mockTransformationResult = mock(TransformationResult.class);
-        OntModel mockOntModel = mock(OntModel.class);
+        Model mockModel = mock(Model.class);
         when(mockConversionResult.getTransformationResult()).thenReturn(mockTransformationResult);
-        when(mockTransformationResult.getOntModel()).thenReturn(mockOntModel);
+        when(mockTransformationResult.model()).thenReturn(mockModel);
 
         // Create mock validation objects
         ISMDValidationReport mockValidationReport = mock(ISMDValidationReport.class);
@@ -178,7 +178,7 @@ class ConverterControllerIntegrationTest {
         when(validationService.validate(any(TransformationResult.class))).thenReturn(mockValidationReport);
         when(validationService.validateTtlFile(any(MultipartFile.class))).thenReturn(mockValidationReport);
         when(validationReportService.convertToDto(any(ISMDValidationReport.class))).thenReturn(mockValidationResults);
-        when(detailedValidationReportService.generateDetailedReport(any(ISMDValidationReport.class), any(OntModel.class)))
+        when(detailedValidationReportService.generateDetailedReport(any(ISMDValidationReport.class), any(Model.class)))
                 .thenReturn(mockDetailedReport);
         when(detailedValidationReportService.generateDetailedReportFromTtlFile(any(ISMDValidationReport.class), any(MultipartFile.class)))
                 .thenReturn(mockDetailedReport);
