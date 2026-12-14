@@ -6,6 +6,7 @@ import com.dia.controller.dto.DuplicateConceptNamesDto;
 import com.dia.controller.dto.OfnConformanceFailureDto;
 import com.dia.enums.ErrorCode;
 import com.dia.exception.*;
+import com.dia.validation.sparql.SparqlEndpointUnavailableException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -202,6 +203,22 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponseDto<Void>> handleValidation(ValidationException e) {
         log.warn("Validation failed: {}", e.getMessage());
         return error(ErrorCode.VALIDATION_FAILED, e.getMessage());
+    }
+
+    /** Busy (503, retry later), timed out (422, the vocabulary is too heavy) or failed (500): no report was made. */
+    @ExceptionHandler(ValidationRunException.class)
+    public ResponseEntity<ApiResponseDto<Void>> handleValidationRun(ValidationRunException e) {
+        log.warn("Validation could not run ({}): {}", e.getErrorCode(), e.getMessage());
+        return error(e.getErrorCode(), e.getMessage());
+    }
+
+    /** A source read with SPARQL (SSP) did not answer: fail closed rather than convert part of a vocabulary. */
+    @ExceptionHandler(SparqlEndpointUnavailableException.class)
+    public ResponseEntity<ApiResponseDto<Void>> handleSparqlEndpointUnavailable(SparqlEndpointUnavailableException e) {
+        log.error("{} unavailable: {}", e.getEndpointLabel(), e.getMessage(), e);
+        String message = e.getEndpointLabel() == null ? null
+                : e.getEndpointLabel() + " data nejsou momentálně dostupná, zkuste to prosím později.";
+        return error(ErrorCode.SPARQL_ENDPOINT_UNAVAILABLE, message);
     }
 
     /** The output is withheld, but the results travel as data so the user can see what to fix. */

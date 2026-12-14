@@ -10,6 +10,7 @@ import com.dia.conversion.data.TransformationResult;
 import com.dia.conversion.transformer.OFNDataTransformer;
 import com.dia.enums.FileFormat;
 import com.dia.exception.*;
+import com.dia.validation.sparql.SparqlEndpointUnavailableException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
@@ -271,6 +272,9 @@ public class ConverterEngine {
             long duration = System.currentTimeMillis() - startTime;
             log.info("SSP ontology parsing completed: requestId={}, durationMs={}", requestId, duration);
             return ontologyData;
+        } catch (IllegalArgumentException | SparqlEndpointUnavailableException e) {
+            // An invalid IRI (400) or SSP not answering (503): the caller's or SSP's, not a conversion failure.
+            throw e;
         } catch (Exception e) {
             log.error("Failed to parse SSP ontology: requestId={}", requestId, e);
             throw new ConversionException("Během čtení slovníku došlo k chybě.", e);

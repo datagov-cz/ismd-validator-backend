@@ -47,9 +47,15 @@ public enum ErrorCode {
     VOCABULARY_OFN_NONCONFORMANT(HttpStatus.BAD_REQUEST, "Slovník nesplňuje standard OFN Slovníky."),
     CONVERSION_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "Převod slovníku selhal."),
     EXPORT_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "Export slovníku selhal."),
+    SPARQL_ENDPOINT_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "Zdroj dat není momentálně dostupný."),
 
     // Validation
     VALIDATION_FAILED(HttpStatus.BAD_REQUEST, "Validace selhala."),
+    /** The SHACL workers are all busy: the validator is overloaded, so a client may retry later. */
+    VALIDATION_BUSY(HttpStatus.SERVICE_UNAVAILABLE, "Validátor je přetížen, zkuste to prosím později."),
+    /** The SHACL run took longer than allowed: the vocabulary is too heavy, retrying will not help. */
+    VALIDATION_TIMEOUT(HttpStatus.UNPROCESSABLE_CONTENT, "Validace slovníku nedoběhla v časovém limitu."),
+    VALIDATION_ENGINE_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "Validaci se nepodařilo provést."),
     VALIDATION_REPORT_HAS_ERRORS(HttpStatus.BAD_REQUEST, "Validační zpráva obsahuje chyby."),
     VALIDATION_CONFIGURATION_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Konfigurace validačních pravidel je neplatná.");
 

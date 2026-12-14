@@ -5,6 +5,7 @@ import com.dia.exception.EmptyContentException;
 import com.dia.exception.InvalidFileException;
 import com.dia.exception.InvalidFormatException;
 import com.dia.exception.ValidationException;
+import com.dia.exception.ValidationRunException;
 import com.dia.service.ValidationService;
 import com.dia.service.record.ValidationConfigurationSummary;
 import com.dia.validation.config.RuleManager;
@@ -59,6 +60,9 @@ public class ValidationServiceImpl implements ValidationService {
             Model dataModel = extractDataModel(result, timing);
             return validateWithGlobal(dataModel);
 
+        } catch (ValidationRunException e) {
+            // No report could be made: an error code, never a result that reads as a finding in the vocabulary.
+            throw e;
         } catch (Exception e) {
             log.error("Validation failed for timing: {}", timing, e);
             return ISMDValidationReport.error("Validation failed: " + e.getMessage());
