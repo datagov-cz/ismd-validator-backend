@@ -4,6 +4,8 @@ import com.dia.exception.EmptyContentException;
 import com.dia.exception.InvalidFileException;
 import com.dia.exception.InvalidFormatException;
 import com.dia.exception.ValidationException;
+import com.dia.exception.ValidationRunException;
+import com.dia.enums.ErrorCode;
 import com.dia.conversion.data.TransformationResult;
 import com.dia.service.record.ValidationConfigurationSummary;
 import com.dia.validation.config.RuleManager;
@@ -433,5 +435,30 @@ class ValidationServiceImplTest {
 
         // Assert
         assertNotNull(result);
+    }
+
+    @Test
+    void validate_runThatCannotFinish_propagates_notAnErrorResult() {
+        when(transformationResult.getOntModel()).thenReturn(ontModel);
+        ValidationRunException busy = ValidationRunException.busy(30_000);
+        when(shaclEngine.validate(any(Model.class))).thenThrow(busy);
+
+        ValidationRunException thrown = assertThrows(ValidationRunException.class,
+                () -> validationService.validate(transformationResult));
+
+        assertSame(busy, thrown);
+        verifyNoInteractions(globalEngine);
+    }
+
+    @Test
+    void validateTtl_runThatTimesOut_propagatesUnwrapped() {
+        ValidationRunException timedOut = ValidationRunException.timedOut(10_000);
+        when(shaclEngine.validate(any(Model.class))).thenThrow(timedOut);
+
+        ValidationRunException thrown = assertThrows(ValidationRunException.class,
+                () -> validationService.validateTtl("<https://slovník.gov.cz/a> a <https://slovník.gov.cz/B> ."));
+
+        assertSame(timedOut, thrown);
+        assertEquals(ErrorCode.VALIDATION_TIMEOUT, thrown.getErrorCode());
     }
 }

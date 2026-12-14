@@ -32,8 +32,10 @@ Swagger UI: `/validujeme/swagger-ui.html` · OpenAPI: `/validujeme/v3/api-docs`
 | `VALIDATION_GLOBAL_SPARQL_ENDPOINT` | production: `https://data.gov.cz/slovn%C3%ADky/sparql`; otherwise empty (global checks off) | NKD corpus SPARQL endpoint for global rules. Needs outbound access. If unreachable, the checks fail open. |
 | `SERVER_SERVLET_CONTEXT_PATH` | `/validujeme` | Base path for all endpoints. |
 | `MAX_UPLOAD_FILE_SIZE` | `10MB` | Applies to multipart uploads **and** `fileUrl` downloads. |
-| `VALIDATION_RULES_TIMEOUT_MS` | `10000` | Maximum SHACL execution time for each request. |
-| `VALIDATION_RULES_QUEUE_TIMEOUT_MS` | `30000` | Maximum wait for a free SHACL worker before the request is rejected as busy. |
+| `SSP_SPARQL_ENDPOINT` | `https://xn--slovnk-7va.gov.cz/sparql` | SSP endpoint for `/api/converter/ssp/convert`. |
+| `SSP_SPARQL_TIMEOUT_MS` | `60000` | Timeout of one SSP query. A query that fails or times out answers 503 `SPARQL_ENDPOINT_UNAVAILABLE`; after 5 failures in a row a circuit breaker fails SSP conversions fast for 30 s. |
+| `VALIDATION_RULES_TIMEOUT_MS` | `10000` | Maximum SHACL execution time for each request. Past it the request answers 422 `VALIDATION_TIMEOUT`. |
+| `VALIDATION_RULES_QUEUE_TIMEOUT_MS` | `30000` | Maximum wait for a free SHACL worker before the request is rejected as busy (503 `VALIDATION_BUSY`). |
 | `VALIDATION_RULES_POOL_SIZE` | `0` (= max(2, CPUs)) | Number of SHACL worker threads. |
 | `VALIDATION_RULES_ENABLE_ONTOLOGY_VIOLATION_DOWNLOAD` | `false` | **Keep `false` in production.** `true` returns output even when validation has ERRORs. |
 | `JAVA_TOOL_OPTIONS` | set by Terraform | e.g. `-javaagent:/app/applicationinsights-agent.jar`. The heap is set separately (`MaxRAMPercentage=70`) in the ENTRYPOINT. |

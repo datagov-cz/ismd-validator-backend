@@ -3,17 +3,15 @@ package com.dia.validation.sparql;
 import lombok.Getter;
 
 /**
- * External SPARQL endpoint (the published-vocabulary corpus / NKD) is unreachable,
- * returning errors, or returning data we can't parse.
+ * An external SPARQL endpoint is unreachable, returning errors, or returning data we can't parse.
  *
- * <p>Mirrors {@code ismd-tool-backend}'s exception of the same name. In the validator
- * this is <em>not</em> mapped to an HTTP status: corpus lookups are an enhancement layer
- * and are always caught leniently (see {@link SparqlExceptionMapper#lenient}), so a
- * corpus outage degrades a global check to "skipped" rather than failing the request.
- * The type still exists because {@link HttpSparqlExecutor} and {@link SparqlCircuitBreaker}
- * key their behaviour off it.
+ * <p>Mirrors {@code ismd-tool-backend}'s exception of the same name. How it reaches the caller depends on the
+ * endpoint: NKD corpus lookups catch it leniently (see {@code CorpusSparqlClient}), so a corpus outage degrades a
+ * global check to "not checked"; the SSP reader lets it through, and the global handler answers 503
+ * {@code SPARQL_ENDPOINT_UNAVAILABLE}, because a vocabulary read in part must not be converted.
+ * {@link HttpSparqlExecutor} and {@link SparqlCircuitBreaker} key their behaviour off it.
  *
- * <p>{@code endpointLabel} identifies which upstream failed (e.g. {@code "NKD"}).
+ * <p>{@code endpointLabel} identifies which upstream failed (e.g. {@code "NKD"}, {@code "SSP"}).
  */
 @Getter
 public class SparqlEndpointUnavailableException extends RuntimeException {

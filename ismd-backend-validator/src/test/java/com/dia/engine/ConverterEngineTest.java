@@ -1,5 +1,9 @@
 package com.dia.engine;
 
+import com.dia.validation.sparql.SparqlEndpointUnavailableException;
+
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -944,6 +948,29 @@ class ConverterEngineTest {
             assertEquals("@prefix", excelTurtle);
             assertEquals("@prefix", eaTurtle);
             assertEquals("@prefix", sspTurtle);
+        }
+    }
+
+    // ========== processSSPOntology: refusals that are not conversion failures ==========
+    @Nested
+    class ProcessSSPOntologyRefusalTests {
+
+        @Test
+        void invalidIri_propagatesUnwrapped_soItAnswers400() throws Exception {
+            IllegalArgumentException refusal = new IllegalArgumentException("IRI slovníku není platné http(s) IRI");
+            when(sspReader.readOntology("urn:x")).thenThrow(refusal);
+
+            assertThatThrownBy(() -> converterEngine.processSSPOntology("urn:x")).isSameAs(refusal);
+            verifyNoInteractions(ofnDataTransformer);
+        }
+
+        @Test
+        void sspUnavailable_propagatesUnwrapped_soItAnswers503() throws Exception {
+            SparqlEndpointUnavailableException outage = new SparqlEndpointUnavailableException("SSP", "timed out");
+            when(sspReader.readOntology("https://slovník.gov.cz/x")).thenThrow(outage);
+
+            assertThatThrownBy(() -> converterEngine.processSSPOntology("https://slovník.gov.cz/x")).isSameAs(outage);
+            verifyNoInteractions(ofnDataTransformer);
         }
     }
 }
