@@ -34,6 +34,8 @@ public enum ErrorCode {
     UPLOAD_FILE_INVALID(HttpStatus.BAD_REQUEST, "Nahraný soubor je neplatný."),
     UPLOAD_DATA_EMPTY(HttpStatus.BAD_REQUEST, "Nahraný soubor neobsahuje žádná data."),
     UPLOAD_URL_REJECTED(HttpStatus.BAD_REQUEST, "Soubor z uvedené URL nelze stáhnout."),
+    UPLOAD_CONVERSION_DISABLED(HttpStatus.SERVICE_UNAVAILABLE,
+            "Převod souborů pro nahrání do nástroje ISMD je ve validátoru vypnutý."),
     UNSUPPORTED_FORMAT(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Nepodporovaný formát souboru."),
     RDF_FORMAT_INVALID(HttpStatus.BAD_REQUEST, "Formát RDF dat je neplatný."),
 
@@ -41,6 +43,7 @@ public enum ErrorCode {
     FILE_PARSE_FAILED(HttpStatus.BAD_REQUEST, "Soubor se nepodařilo načíst."),
     EXCEL_READ_FAILED(HttpStatus.BAD_REQUEST, "Soubor Excel se nepodařilo načíst."),
     VOCABULARY_NAME_MISSING(HttpStatus.BAD_REQUEST, "Slovník nemá vyplněný název."),
+    VOCABULARY_DUPLICATE_CONCEPT_NAMES(HttpStatus.BAD_REQUEST, "Slovník obsahuje více pojmů se stejným názvem."),
     VOCABULARY_OFN_NONCONFORMANT(HttpStatus.BAD_REQUEST, "Slovník nesplňuje standard OFN Slovníky."),
     CONVERSION_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "Převod slovníku selhal."),
     EXPORT_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "Export slovníku selhal."),

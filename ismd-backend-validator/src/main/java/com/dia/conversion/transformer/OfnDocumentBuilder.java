@@ -60,8 +60,15 @@ public class OfnDocumentBuilder {
         this.specification = specification;
     }
 
-    /** The document and what could not be mapped to it. */
-    public record Result(ObjectNode document, List<ConformanceIssue> issues) {
+    /**
+     * The document, what could not be mapped to it, and the input concepts left out because their name generated
+     * the IRI of an earlier concept with the same name.
+     */
+    public record Result(ObjectNode document, List<ConformanceIssue> issues, List<SameNameConcept> sameNameConcepts) {
+    }
+
+    /** An input concept named like the concept that already holds its IRI. */
+    public record SameNameConcept(String iri, String name) {
     }
 
     public Result build(OntologyData data, String effectiveNamespace) {
@@ -84,6 +91,8 @@ public class OfnDocumentBuilder {
         private final Map<String, ObjectNode> concepts = new LinkedHashMap<>();
         private final Map<String, ConceptKind> kinds = new HashMap<>();
         private final Map<String, String> owners = new HashMap<>();
+        private final Map<String, String> ownerNames = new HashMap<>();
+        private final List<SameNameConcept> sameNameConcepts = new ArrayList<>();
         private String localPrefix;
 
         Run(OntologyData data, String effectiveNamespace) {
@@ -108,7 +117,8 @@ public class OfnDocumentBuilder {
                 filterStatistics.logStatistics();
             }
             log.info("OFN document built: {} concepts, {} input issue(s)", concepts.size(), issues.size());
-            return new Result(new OfnDocumentOrder(specification.contextIndex()).apply(document), issues);
+            return new Result(new OfnDocumentOrder(specification.contextIndex()).apply(document), issues,
+                    List.copyOf(sameNameConcepts));
         }
 
         // ------------------------------------------------------------ vocabulary
@@ -156,7 +166,7 @@ public class OfnDocumentBuilder {
 
             String iri = uriGenerator.generateConceptURI(classData.getName(), classData.getIdentifier());
             nameToIri.put(classData.getName(), iri);
-            ObjectNode concept = newConcept(iri, ConceptKind.CLASS, "třída '" + classData.getName() + "'");
+            ObjectNode concept = newConcept(iri, ConceptKind.CLASS, classData.getName(), "třída '" + classData.getName() + "'");
             if (concept == null) {
                 return;
             }
@@ -222,7 +232,8 @@ public class OfnDocumentBuilder {
             }
 
             String iri = uriGenerator.generateConceptURI(propertyData.getName(), propertyData.getIdentifier());
-            ObjectNode concept = newConcept(iri, ConceptKind.PROPERTY, "vlastnost '" + propertyData.getName() + "'");
+            ObjectNode concept = newConcept(iri, ConceptKind.PROPERTY, propertyData.getName(),
+                    "vlastnost '" + propertyData.getName() + "'");
             nameToIri.put(propertyData.getName(), iri);
             if (concept == null) {
                 return;
@@ -274,7 +285,7 @@ public class OfnDocumentBuilder {
             }
 
             String iri = uriGenerator.generateConceptURI(name, relationshipData.getIdentifier());
-            ObjectNode concept = newConcept(iri, ConceptKind.RELATIONSHIP, "vztah '" + name + "'");
+            ObjectNode concept = newConcept(iri, ConceptKind.RELATIONSHIP, name, "vztah '" + name + "'");
             nameToIri.put(name, iri);
             if (concept == null) {
                 return;
@@ -344,7 +355,7 @@ public class OfnDocumentBuilder {
          * Creates a local concept, or returns null for a concept outside this vocabulary (it is only
          * referenced) and for an IRI another input element already uses.
          */
-        private ObjectNode newConcept(String iri, ConceptKind kind, String element) {
+        private ObjectNode newConcept(String iri, ConceptKind kind, String name, String element) {
             if (localPrefix == null || !iri.startsWith(localPrefix)) {
                 log.info("External concept (referenced only): {} -> {}", element, iri);
                 issues.add(new ConformanceIssue(Kind.EXTERNAL_CONCEPT, iri, location(iri),
@@ -354,11 +365,15 @@ public class OfnDocumentBuilder {
             }
             String previous = owners.putIfAbsent(iri, element);
             if (previous != null) {
+                if (DuplicateConceptNames.sameName(ownerNames.get(iri), name)) {
+                    sameNameConcepts.add(new SameNameConcept(iri, name));
+                }
                 log.warn("IRI collision: {} and {} both map to {}", previous, element, iri);
                 issues.add(new ConformanceIssue(Kind.CONCEPT_EXCLUDED, iri, location(iri),
                         element + " má stejné IRI jako " + previous + "; ponechán jen první"));
                 return null;
             }
+            ownerNames.put(iri, name);
             ObjectNode concept = JsonNodeFactory.instance.objectNode();
             concept.put(IRI, iri);
             concepts.put(iri, concept);

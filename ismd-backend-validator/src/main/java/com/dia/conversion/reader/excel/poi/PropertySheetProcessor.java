@@ -40,7 +40,7 @@ public class PropertySheetProcessor extends BaseSheetProcessor<List<PropertyData
         Row headerRow = findHeaderRow(sheet);
         if (headerRow == null) {
             log.error("No header row found in Property sheet: sheetName={}", sheet.getSheetName());
-            throw new ExcelReadingException("No header row found in Vlastnosti sheet.");
+            throw new ExcelReadingException("List „Vlastnosti“ nemá řádek se záhlavím sloupců. Použijte šablonu z metodiky popisu dat.");
         }
         log.debug("Header row found at row={}", headerRow.getRowNum());
 
@@ -110,21 +110,4 @@ public class PropertySheetProcessor extends BaseSheetProcessor<List<PropertyData
         return propertyData;
     }
 
-    private Integer findColumnIndex(String mappingKey, Map<String, Integer> columnMap) {
-        Integer index = columnMap.get(mappingKey);
-        if (index != null) {
-            return index;
-        }
-
-        for (Map.Entry<String, Integer> entry : columnMap.entrySet()) {
-            String excelColumnName = entry.getKey();
-            if (mappingKey.contains(excelColumnName) || excelColumnName.contains(mappingKey)) {
-                log.debug("Found partial column match: mappingKey='{}' matches excelColumn='{}'", mappingKey, excelColumnName);
-                return entry.getValue();
-            }
-        }
-
-        log.debug("No column mapping found for key: '{}'", mappingKey);
-        return null;
-    }
 }

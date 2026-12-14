@@ -2,6 +2,7 @@ package com.dia.config;
 
 import com.dia.controller.dto.ApiResponseDto;
 import com.dia.controller.dto.ConformanceIssueDto;
+import com.dia.controller.dto.DuplicateConceptNamesDto;
 import com.dia.controller.dto.OfnConformanceFailureDto;
 import com.dia.enums.ErrorCode;
 import com.dia.exception.*;
@@ -166,6 +167,17 @@ public class GlobalExceptionHandler {
         log.info("Conversion of {} refused: {} OFN issue(s)", e.getVocabularyIri(), e.getIssues().size());
         return error(ErrorCode.VOCABULARY_OFN_NONCONFORMANT, e.getMessage(),
                 new OfnConformanceFailureDto(e.getVocabularyIri(), ConformanceIssueDto.from(e.getIssues())));
+    }
+
+    /** Concepts share a name: every shared name is returned with its concepts, so the user knows what to rename. */
+    @ExceptionHandler(DuplicateConceptNamesException.class)
+    public ResponseEntity<ApiResponseDto<DuplicateConceptNamesDto>> handleDuplicateConceptNames(
+            DuplicateConceptNamesException e) {
+        log.info("Conversion refused: {} duplicate concept name(s)", e.getDuplicates().size());
+        return error(ErrorCode.VOCABULARY_DUPLICATE_CONCEPT_NAMES, e.getMessage(), new DuplicateConceptNamesDto(
+                e.getDuplicates().stream()
+                        .map(d -> new DuplicateConceptNamesDto.Duplicate(d.name(), d.language(), d.conceptIris()))
+                        .toList()));
     }
 
     @ExceptionHandler(ConversionException.class)

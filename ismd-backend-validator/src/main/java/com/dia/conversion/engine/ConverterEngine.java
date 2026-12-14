@@ -15,6 +15,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
 import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
+import org.xml.sax.SAXParseException;
 
 import java.io.IOException;
 import java.util.Map;
@@ -125,7 +126,7 @@ public class ConverterEngine {
             return ontologyData;
         } catch (Exception e) {
             log.error("Failed to parse Archi file: requestId={}", requestId, e);
-            throw new FileParsingException("Během čtení souboru došlo k chybě.", e);
+            throw xmlReadFailure("Archi", e);
         }
     }
 
@@ -139,7 +140,7 @@ public class ConverterEngine {
             long duration = System.currentTimeMillis() - startTime;
             log.info("Archi model conversion completed: requestId={}, durationMs={}", requestId, duration);
             return result;
-        } catch (MissingVocabularyNameException | OfnConformanceException e) {
+        } catch (ConversionException e) {
             throw e;
         } catch (Exception e) {
             log.error("Unexpected error during Archi model conversion: requestId={}", requestId, e);
@@ -170,9 +171,12 @@ public class ConverterEngine {
         } catch (IOException e) {
             log.error("Failed to parse Excel file: requestId={}, error={}", requestId, e.getMessage(), e);
             throw e;
+        } catch (ExcelReadingException | ConversionException e) {
+            log.warn("Excel file refused: requestId={}, reason={}", requestId, e.getMessage());
+            throw e;
         } catch (Exception e) {
             log.error("Unexpected error during Excel file parsing: requestId={}", requestId, e);
-            throw new ExcelReadingException("Během čtení souboru došlo k nečekané chybě.", e);
+            throw new ExcelReadingException("Během čtení sešitu došlo k nečekané chybě.", e);
         }
     }
 
@@ -186,7 +190,7 @@ public class ConverterEngine {
             long duration = System.currentTimeMillis() - startTime;
             log.info("Excel model conversion completed: requestId={}, durationMs={}", requestId, duration);
             return result;
-        } catch (MissingVocabularyNameException | OfnConformanceException e) {
+        } catch (MissingVocabularyNameException | OfnConformanceException | DuplicateConceptNamesException e) {
             throw e;
         } catch (ConversionException e) {
             log.error("Failed to convert Excel model: requestId={}, error={}", requestId, e.getMessage(), e);
@@ -222,7 +226,7 @@ public class ConverterEngine {
             throw e;
         } catch (Exception e) {
             log.error("Failed to parse EA file: requestId={}", requestId, e);
-            throw new FileParsingException("Během čtení souboru došlo k chybě.", e);
+            throw xmlReadFailure("Enterprise Architect", e);
         }
     }
 
@@ -236,7 +240,7 @@ public class ConverterEngine {
             long duration = System.currentTimeMillis() - startTime;
             log.info("EA model conversion completed: requestId={}, durationMs={}", requestId, duration);
             return result;
-        } catch (MissingVocabularyNameException | OfnConformanceException e) {
+        } catch (MissingVocabularyNameException | OfnConformanceException | DuplicateConceptNamesException e) {
             throw e;
         } catch (ConversionException e) {
             log.error("Failed to convert EA model: requestId={}, error={}", requestId, e.getMessage(), e);
@@ -283,7 +287,7 @@ public class ConverterEngine {
             long duration = System.currentTimeMillis() - startTime;
             log.info("SSP model conversion completed: requestId={}, durationMs={}", requestId, duration);
             return result;
-        } catch (MissingVocabularyNameException | OfnConformanceException e) {
+        } catch (MissingVocabularyNameException | OfnConformanceException | DuplicateConceptNamesException e) {
             throw e;
         } catch (ConversionException e) {
             log.error("Failed to convert SSP model: requestId={}, error={}", requestId, e.getMessage(), e);
@@ -355,5 +359,29 @@ public class ConverterEngine {
     interface ConverterAdapter {
         String exportToJson(TransformationResult transformationResult) throws JsonExportException;
         String exportToTurtle(TransformationResult transformationResult) throws TurtleExportException;
+    }
+
+    /**
+     * A user-facing reason an Archi / EA file could not be read: where the XML breaks, what content is missing, or
+     * else that the file is not an export of {@code tool}.
+     */
+    private static FileParsingException xmlReadFailure(String tool, Exception e) {
+        if (e instanceof FileContentException content) {
+            return content;
+        }
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SAXParseException sax && String.valueOf(sax.getMessage()).contains("DOCTYPE")) {
+                return new FileParsingException("Soubor obsahuje deklaraci DOCTYPE, kterou validátor z bezpečnostních "
+                        + "důvodů nepřijímá. Export z " + tool + " ji neobsahuje; nahrajte původní export.", e);
+            }
+            if (cause instanceof SAXParseException sax) {
+                return new FileParsingException(String.format(
+                        "Soubor není platný XML dokument (chyba na řádku %d, ve sloupci %d). Soubor je "
+                                + "pravděpodobně neúplný nebo poškozený; exportujte model z %s znovu.",
+                        sax.getLineNumber(), sax.getColumnNumber(), tool), e);
+            }
+        }
+        return new FileParsingException("Soubor se nepodařilo přečíst jako export slovníku z " + tool
+                + ". Zkontrolujte, že model odpovídá šabloně z metodiky popisu dat.", e);
     }
 }
