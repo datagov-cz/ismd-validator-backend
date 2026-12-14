@@ -17,7 +17,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.jena.ontology.OntModel;
+import org.apache.jena.rdf.model.Model;
 import org.slf4j.MDC;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -114,7 +114,7 @@ public class ConverterController {
                 ISMDValidationReport report = validationService.validate(conversionResult.getTransformationResult());
                 ValidationResultsDto results = convertReportToDto(report);
                 DetailedValidationReportDto detailedReport = Boolean.TRUE.equals(includeDetailedReport) ?
-                        generateDetailedValidationReport(report, conversionResult.getTransformationResult().getOntModel(), requestId) : null;
+                        generateDetailedValidationReport(report, conversionResult.getTransformationResult().model(), requestId) : null;
 
                 ResponseEntity<ApiResponseDto<ConversionResponseDto>> response = getResponseEntity(
                         outputFormat, fileFormat, conversionResult, results, detailedReport
@@ -130,7 +130,7 @@ public class ConverterController {
                 ISMDValidationReport report = validationService.validate(conversionResult.getTransformationResult());
                 ValidationResultsDto results = convertReportToDto(report);
                 DetailedValidationReportDto detailedReport = Boolean.TRUE.equals(includeDetailedReport) ?
-                        generateDetailedValidationReport(report, conversionResult.getTransformationResult().getOntModel(), requestId) : null;
+                        generateDetailedValidationReport(report, conversionResult.getTransformationResult().model(), requestId) : null;
 
                 ResponseEntity<ApiResponseDto<ConversionResponseDto>> response = getResponseEntity(
                         outputFormat, fileFormat, conversionResult, results, detailedReport
@@ -146,7 +146,7 @@ public class ConverterController {
                 ISMDValidationReport report = validationService.validate(conversionResult.getTransformationResult());
                 ValidationResultsDto results = convertReportToDto(report);
                 DetailedValidationReportDto detailedReport = Boolean.TRUE.equals(includeDetailedReport) ?
-                        generateDetailedValidationReport(report, conversionResult.getTransformationResult().getOntModel(), requestId) : null;
+                        generateDetailedValidationReport(report, conversionResult.getTransformationResult().model(), requestId) : null;
 
                 ResponseEntity<ApiResponseDto<ConversionResponseDto>> response = getResponseEntity(
                         outputFormat, fileFormat, conversionResult, results, detailedReport
@@ -195,7 +195,7 @@ public class ConverterController {
         ISMDValidationReport report = validationService.validate(conversionResult.getTransformationResult());
         ValidationResultsDto results = convertReportToDto(report);
         DetailedValidationReportDto detailedReport = Boolean.TRUE.equals(includeDetailedReport) ?
-                generateDetailedValidationReport(report, conversionResult.getTransformationResult().getOntModel(), requestId) : null;
+                generateDetailedValidationReport(report, conversionResult.getTransformationResult().model(), requestId) : null;
 
         ResponseEntity<ApiResponseDto<ConversionResponseDto>> response = getResponseEntity(outputFormat, SSP, conversionResult, results, detailedReport);
         log.info("SSP ontology successfully converted: requestId={}, inputFormat={}, outputFormat={}",
@@ -329,7 +329,7 @@ public class ConverterController {
         }
     }
 
-    private DetailedValidationReportDto generateDetailedValidationReport(ISMDValidationReport report, OntModel model, String requestId) {
+    private DetailedValidationReportDto generateDetailedValidationReport(ISMDValidationReport report, Model model, String requestId) {
         try {
             log.debug("Generating detailed validation report: requestId={}", requestId);
 

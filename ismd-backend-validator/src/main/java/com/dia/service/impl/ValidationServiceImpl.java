@@ -172,7 +172,7 @@ public class ValidationServiceImpl implements ValidationService {
 
     private Model extractDataModel(TransformationResult result, ValidationTiming timing) {
         return switch (timing) {
-            case BEFORE_EXPORT -> result.getOntModel();
+            case BEFORE_EXPORT -> result.model();
             case JSON_EXPORT -> convertFromJsonLd(result);
             case TTL_EXPORT -> convertFromTtl(result);
         };
@@ -181,7 +181,7 @@ public class ValidationServiceImpl implements ValidationService {
     private Model convertFromJsonLd(TransformationResult result) {
         try {
             StringWriter writer = new StringWriter();
-            result.getOntModel().write(writer, "JSON-LD");
+            result.model().write(writer, "JSON-LD");
             String jsonLd = writer.toString();
 
             Model model = ModelFactory.createDefaultModel();
@@ -199,7 +199,7 @@ public class ValidationServiceImpl implements ValidationService {
     private Model convertFromTtl(TransformationResult result) {
         try {
             StringWriter writer = new StringWriter();
-            result.getOntModel().write(writer, "TTL");
+            result.model().write(writer, "TTL");
             String ttl = writer.toString();
 
             Model model = ModelFactory.createDefaultModel();
