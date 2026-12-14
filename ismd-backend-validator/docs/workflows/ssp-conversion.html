@@ -34,6 +34,7 @@ ul.gaps{max-width:68ch;padding-left:20px} ul.gaps li{margin-bottom:8px}
 <tr><td>Request</td><td><code>iri</code> missing / empty</td><td>400 <code>MISSING_PARAMETER</code> / 400 <code>INVALID_ARGUMENT</code></td></tr>
 <tr><td>Reader</td><td>Not a safe http(s) IRI: another scheme, relative, or a character that could break out of the query (whitespace, <code>&lt; &gt; " { } | ^ ` \</code>)</td><td>400 <code>INVALID_ARGUMENT</code>, nothing queried</td></tr>
 <tr><td>Reader</td><td>A query answers with no rows</td><td>Not a failure: that part is empty (no title → name from the IRI; no concepts → the next concept query)</td></tr>
+<tr><td>Reader</td><td>A row has a literal or blank node where an IRI belongs (concept, type, broader, domain …)</td><td>Bad data, not an outage: the row (or the optional value) is skipped with a warning; not counted by the breaker</td></tr>
 <tr><td>Reader</td><td>A query fails, times out (60 s), or answers with data that cannot be read</td><td>503 <code>SPARQL_ENDPOINT_UNAVAILABLE</code> „SSP data nejsou momentálně dostupná…“</td></tr>
 <tr><td>Reader</td><td>Five failed queries in a row</td><td>Breaker opens: SSP conversions answer 503 at once for 30 s, then one trial query decides</td></tr>
 <tr><td>Transformer</td><td>No name, vocabulary not OFN, duplicate concept names</td><td>400 as for <code>/convert</code> (<code>conversion-paths.html</code>)</td></tr>
@@ -50,7 +51,7 @@ ul.gaps{max-width:68ch;padding-left:20px} ul.gaps li{margin-bottom:8px}
 <tr><td><code>validation.rules.enable-ontology-violation-download</code></td><td><code>false</code></td><td>As for <code>/convert</code>: <code>true</code> turns the error gate off</td></tr>
 </tbody></table></div>
 <h2>Tests</h2>
-<p><code>SSPReaderTest</code> runs the reader against a stub SSP endpoint: it refuses unsafe IRIs before any query, reads a vocabulary, treats no rows as empty, and fails closed when the first or a later query fails, answers with data it cannot read, or times out; it also covers the breaker opening and resetting. <code>ConverterEngineTest</code> checks that the IRI refusal and the outage pass the engine unwrapped, and <code>RunFailureStatusTest</code> that they answer 400 and 503. <code>SSPReaderBroaderTest</code> covers how broader concepts are carried. The transformer and the error gate are covered by the tests listed in <code>conversion-paths.html</code>.</p>
+<p><code>SSPReaderTest</code> runs the reader against a stub SSP endpoint: it refuses unsafe IRIs before any query, reads a vocabulary, treats no rows as empty, skips malformed rows without counting them as an outage, and fails closed when the first or a later query fails, answers with data it cannot read, or times out; it also covers the breaker opening and resetting. <code>ConverterEngineTest</code> checks that the IRI refusal and the outage pass the engine unwrapped, and <code>RunFailureStatusTest</code> that they answer 400 and 503. <code>SSPReaderBroaderTest</code> covers how broader concepts are carried. The transformer and the error gate are covered by the tests listed in <code>conversion-paths.html</code>.</p>
 </main>
 </body>
 </html>

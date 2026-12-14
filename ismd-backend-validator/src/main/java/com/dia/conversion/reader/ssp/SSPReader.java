@@ -169,7 +169,13 @@ public class SSPReader {
                     Map<String, String> types = new HashMap<>();
                     while (results.hasNext()) {
                         QuerySolution solution = results.nextSolution();
-                        types.put(solution.getResource("element").getURI(), solution.getResource("type").getURI());
+                        String element = iri(solution, "element");
+                        String type = iri(solution, "type");
+                        if (element != null && type != null) {
+                            types.put(element, type);
+                        } else {
+                            skipRow("model elements", solution);
+                        }
                     }
                     return types;
                 });
@@ -185,10 +191,15 @@ public class SSPReader {
                     Map<String, DomainRangeInfo> domainRangeMap = new HashMap<>();
                     while (results.hasNext()) {
                         QuerySolution solution = results.nextSolution();
+                        String relationship = iri(solution, "relationship");
+                        if (relationship == null) {
+                            skipRow("relationship domain and range", solution);
+                            continue;
+                        }
                         DomainRangeInfo info = new DomainRangeInfo();
-                        info.setDomain(solution.contains("domain") ? solution.getResource("domain").getURI() : null);
-                        info.setRange(solution.contains("range") ? solution.getResource("range").getURI() : null);
-                        domainRangeMap.put(solution.getResource("relationship").getURI(), info);
+                        info.setDomain(iri(solution, "domain"));
+                        info.setRange(iri(solution, "range"));
+                        domainRangeMap.put(relationship, info);
                     }
                     return domainRangeMap;
                 });
@@ -200,10 +211,15 @@ public class SSPReader {
                     Map<String, PropertyDomainInfo> propertyDomainMap = new HashMap<>();
                     while (results.hasNext()) {
                         QuerySolution solution = results.nextSolution();
+                        String property = iri(solution, "property");
+                        if (property == null) {
+                            skipRow("property domain", solution);
+                            continue;
+                        }
                         PropertyDomainInfo info = new PropertyDomainInfo();
-                        info.setDomain(solution.contains("domain") ? solution.getResource("domain").getURI() : null);
+                        info.setDomain(iri(solution, "domain"));
                         info.setDomainLabel(getStringValue(solution, "domainLabel"));
-                        propertyDomainMap.put(solution.getResource("property").getURI(), info);
+                        propertyDomainMap.put(property, info);
                     }
                     return propertyDomainMap;
                 });
@@ -215,13 +231,12 @@ public class SSPReader {
                     List<HierarchyData> hierarchies = new ArrayList<>();
                     while (results.hasNext()) {
                         QuerySolution solution = results.nextSolution();
-                        RDFNode childNode = solution.get("child");
-                        RDFNode parentNode = solution.get("parent");
-                        if (childNode == null || !childNode.isResource() || parentNode == null || !parentNode.isResource()) {
+                        String childIRI = iri(solution, "child");
+                        String parentIRI = iri(solution, "parent");
+                        if (childIRI == null || parentIRI == null) {
+                            skipRow("hierarchy", solution);
                             continue;
                         }
-                        String childIRI = childNode.asResource().getURI();
-                        String parentIRI = parentNode.asResource().getURI();
                         String childLabel = getStringValue(solution, "childLabel");
                         String parentLabel = getStringValue(solution, "parentLabel");
 
@@ -246,6 +261,20 @@ public class SSPReader {
     private <T> T select(String operation, String query, Function<ResultSet, T> mapper) {
         log.debug("SSP {} query:\n{}", operation, query);
         return breaker.call(() -> executor.select("SSP " + operation, query, mapper));
+    }
+
+    /**
+     * The IRI bound to {@code varName}, or null when it is unbound or bound to a literal or blank node. Rows are
+     * read with this rather than {@code getResource}, which throws on a literal: a malformed row in one vocabulary
+     * must not surface as an SSP outage, nor count toward the breaker every request shares.
+     */
+    private static String iri(QuerySolution solution, String varName) {
+        RDFNode node = solution.get(varName);
+        return node != null && node.isURIResource() ? node.asResource().getURI() : null;
+    }
+
+    private static void skipRow(String operation, QuerySolution solution) {
+        log.warn("SSP {}: skipping a row without the expected IRIs: {}", operation, solution);
     }
 
     private String getStringValue(QuerySolution solution, String varName) {
@@ -293,7 +322,11 @@ public class SSPReader {
 
     /** One result row: a concept may span several rows (one per OPTIONAL combination). */
     private void addConcept(Map<String, ConceptData> concepts, QuerySolution solution) {
-        String conceptIRI = solution.getResource("concept").getURI();
+        String conceptIRI = iri(solution, "concept");
+        if (conceptIRI == null) {
+            skipRow("concepts", solution);
+            return;
+        }
         String prefLabel = getStringValue(solution, "prefLabel");
         String altLabel = getStringValue(solution, "altLabel");
 
@@ -303,7 +336,7 @@ public class SSPReader {
         concept.setDefinition(getStringValue(solution, "definition"));
         concept.setSource(getStringValue(solution, "source"));
         concept.setNote(getStringValue(solution, "scopeNote"));
-        concept.addBroader(solution.contains("broader") ? solution.getResource("broader").getURI() : null);
+        concept.addBroader(iri(solution, "broader"));
         if (altLabel != null) {
             concept.addAlternativeName(altLabel);
         }

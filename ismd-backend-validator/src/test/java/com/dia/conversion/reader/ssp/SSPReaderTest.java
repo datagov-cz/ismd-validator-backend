@@ -78,6 +78,40 @@ class SSPReaderTest {
         assertThat(data.getHierarchies()).isEmpty();
     }
 
+    @Test
+    void malformedRows_areSkipped_notAnOutage() throws IOException {
+        // A literal where an IRI belongs is bad data in one vocabulary, not an SSP failure: the row is skipped,
+        // the conversion succeeds, and nothing counts toward the breaker (threshold 1 would open on one failure).
+        SSPReader reader = readerFor(start(q -> {
+            if (asks(q, "concept")) {
+                return new Answer(200, "{\"head\":{\"vars\":[\"concept\",\"prefLabel\",\"broader\"]},"
+                        + "\"results\":{\"bindings\":["
+                        + "{\"concept\":" + uri(CONCEPT) + ",\"prefLabel\":" + literal("Osoba")
+                        + ",\"broader\":" + literal("nadřazený pojem jako text") + "},"
+                        + "{\"concept\":" + literal("pojem jako text") + "}]}}", 0);
+            }
+            if (asks(q, "element")) {
+                return new Answer(200, "{\"head\":{\"vars\":[\"element\",\"type\"]},\"results\":{\"bindings\":["
+                        + "{\"element\":" + uri(CONCEPT) + ",\"type\":" + uri(TYP_OBJEKTU) + "},"
+                        + "{\"element\":" + uri(VOCABULARY + "pojem/jiný") + ",\"type\":" + literal("typ") + "}]}}", 0);
+            }
+            if (asks(q, "child")) {
+                return new Answer(200, "{\"head\":{\"vars\":[\"child\",\"parent\"]},\"results\":{\"bindings\":[{"
+                        + "\"child\":" + uri(CONCEPT) + ",\"parent\":" + literal("rodič") + "}]}}", 0);
+            }
+            return vocabularyWithOneClass(q);
+        }), 2_000, 1);
+
+        for (int i = 0; i < 2; i++) {
+            OntologyData data = reader.readOntology(VOCABULARY);
+            assertThat(data.getClasses()).singleElement().satisfies(c -> {
+                assertThat(c.getName()).isEqualTo("Osoba");
+                assertThat(c.getBroaderConcepts()).isEmpty();
+            });
+            assertThat(data.getHierarchies()).isEmpty();
+        }
+    }
+
     // ---------- fail closed ----------
 
     @Test
