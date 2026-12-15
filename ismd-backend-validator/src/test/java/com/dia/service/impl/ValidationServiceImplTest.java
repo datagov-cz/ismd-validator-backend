@@ -438,7 +438,7 @@ class ValidationServiceImplTest {
 
     @Test
     void validate_runThatCannotFinish_propagates_notAnErrorResult() {
-        when(transformationResult.getOntModel()).thenReturn(ontModel);
+        when(transformationResult.model()).thenReturn(ontModel);
         ValidationRunException busy = ValidationRunException.busy(30_000);
         when(shaclEngine.validate(any(Model.class))).thenThrow(busy);
 
