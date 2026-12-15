@@ -1,11 +1,12 @@
 package com.dia.validation.engine;
 
-import com.dia.exception.ValidationException;
+import com.dia.exception.ValidationRunException;
 import com.dia.validation.ValidationResult;
 import com.dia.validation.ValidationSeverity;
 import com.dia.validation.config.RuleManager;
 import com.dia.validation.config.ValidationConfiguration;
 import com.dia.validation.data.ISMDValidationReport;
+import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.jena.graph.Graph;
 import org.apache.jena.graph.Node;
@@ -23,6 +24,9 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 
 @Component
 @Slf4j
@@ -39,88 +43,107 @@ public class SHACLRuleEngine {
     public SHACLRuleEngine(ValidationConfiguration config, RuleManager ruleManager) {
         this.config = config;
         this.ruleManager = ruleManager;
-        this.executorService = Executors.newFixedThreadPool(2);
+        int poolSize = config.getPoolSize() > 0
+                ? config.getPoolSize()
+                : Math.max(2, Runtime.getRuntime().availableProcessors());
+        AtomicInteger threadNo = new AtomicInteger();
+        this.executorService = Executors.newFixedThreadPool(poolSize, r -> {
+            Thread t = new Thread(r, "shacl-validation-" + threadNo.incrementAndGet());
+            t.setDaemon(true);
+            return t;
+        });
+        log.info("SHACL validation pool size: {}", poolSize);
     }
 
+    @PreDestroy
+    void shutdown() {
+        executorService.shutdownNow();
+    }
+
+    /**
+     * Validates {@code dataModel} against the enabled local rules.
+     *
+     * @throws ValidationRunException when no report can be made: no worker was free in time, the run took too
+     *                                long, or the engine failed. Never turned into a result of the report.
+     */
     public ISMDValidationReport validate(Model dataModel) {
         log.info("Starting SHACL validation with {} enabled rules: {}",
                 ruleManager.getEnabledRuleNames().size(), ruleManager.getEnabledRuleNames().toString());
 
         Instant startTime = Instant.now();
-
-        try {
-            Model shapesModel = ruleManager.getCombinedEnabledRules();
-
-            if (shapesModel.isEmpty()) {
-                log.warn("No enabled validation rules found");
-                return ISMDValidationReport.empty();
-            }
-
-            ISMDValidationReport report = executeValidationWithTimeout(dataModel, shapesModel);
-
-            Instant endTime = Instant.now();
-            long durationMs = java.time.Duration.between(startTime, endTime).toMillis();
-
-            log.info("SHACL validation completed in {}ms. Results: {} errors, {} warnings, {} info",
-                    durationMs,
-                    report.getErrorCount(),
-                    report.getWarningCount(),
-                    report.getInfoCount());
-
-            return report;
-
-        } catch (Exception e) {
-            log.error("SHACL validation failed", e);
-            return ISMDValidationReport.error("Validation execution failed: " + e.getMessage());
+        Model shapesModel = ruleManager.getCombinedEnabledRules();
+        if (shapesModel.isEmpty()) {
+            log.warn("No enabled validation rules found");
+            return ISMDValidationReport.empty();
         }
+
+        ISMDValidationReport report = executeValidationWithTimeout(dataModel, shapesModel);
+
+        long durationMs = java.time.Duration.between(startTime, Instant.now()).toMillis();
+        log.info("SHACL validation completed in {}ms. Results: {} errors, {} warnings, {} info",
+                durationMs, report.getErrorCount(), report.getWarningCount(), report.getInfoCount());
+        return report;
     }
 
-    private ISMDValidationReport executeValidationWithTimeout(Model dataModel, Model shapesModel)
-            throws ValidationException {
-
-        Future<ISMDValidationReport> future = executorService.submit(() -> {
-            try {
-                return executeValidation(dataModel, shapesModel);
-            } catch (Exception e) {
-                throw new ValidationException("Validation execution failed", e);
-            }
-        });
+    private ISMDValidationReport executeValidationWithTimeout(Model dataModel, Model shapesModel) {
+        // The timeout covers execution only: time spent queued behind other validations is bounded separately,
+        // so a busy server reports "busy" instead of timing out work that never started.
+        CountDownLatch started = new CountDownLatch(1);
+        AtomicBoolean cancelled = new AtomicBoolean();
+        Future<ISMDValidationReport> future;
+        try {
+            future = executorService.submit(() -> {
+                started.countDown();
+                try {
+                    return executeValidation(dataModel, shapesModel, cancelled::get);
+                } catch (CancellableGraph.Cancelled e) {
+                    log.info("Timed-out SHACL validation stopped, worker freed");
+                    throw e;
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            throw ValidationRunException.failed(e);
+        }
 
         try {
+            if (!started.await(config.getQueueTimeoutMs(), TimeUnit.MILLISECONDS)) {
+                cancelled.set(true);
+                future.cancel(false);
+                log.warn("SHACL validation did not start within {}ms: all workers busy", config.getQueueTimeoutMs());
+                throw ValidationRunException.busy(config.getQueueTimeoutMs());
+            }
             return future.get(config.getTimeoutMs(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
+            // Jena SHACL does not observe interruption: the flag stops the run at its next read of the data graph.
+            cancelled.set(true);
             future.cancel(true);
-            throw new ValidationException("Validation timed out after " + config.getTimeoutMs() + "ms");
+            log.warn("SHACL validation timed out after {}ms", config.getTimeoutMs());
+            throw ValidationRunException.timedOut(config.getTimeoutMs());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new ValidationException("Validation was interrupted");
+            cancelled.set(true);
+            future.cancel(true);
+            throw ValidationRunException.failed(e);
         } catch (ExecutionException e) {
-            Throwable cause = e.getCause();
-            if (cause instanceof ValidationException validationException) {
-                throw validationException;
-            }
-            throw new ValidationException("Validation execution failed", cause);
+            log.error("SHACL validation failed", e.getCause());
+            throw ValidationRunException.failed(e.getCause());
         }
     }
 
-    private ISMDValidationReport executeValidation(Model dataModel, Model shapesModel) {
-        try {
-            log.debug("Executing SHACL validation. Data model: {} triples, Shapes model: {} triples",
-                    dataModel.size(), shapesModel.size());
+    /**
+     * One SHACL run on a worker thread. The data graph is read through a {@link CancellableGraph}, so the run stops
+     * once {@code cancelled} turns true. Package-private so tests can stand in a slow or failing run.
+     */
+    ISMDValidationReport executeValidation(Model dataModel, Model shapesModel, BooleanSupplier cancelled) {
+        log.debug("Executing SHACL validation. Data model: {} triples, Shapes model: {} triples",
+                dataModel.size(), shapesModel.size());
 
-            Graph dataGraph = dataModel.getGraph();
-            Graph shapesGraph = shapesModel.getGraph();
+        Graph dataGraph = new CancellableGraph(dataModel.getGraph(), cancelled);
+        Graph shapesGraph = shapesModel.getGraph();
 
-            org.apache.jena.shacl.Shapes shapes = org.apache.jena.shacl.Shapes.parse(shapesGraph);
-
-            ValidationReport jenaReport = ShaclValidator.get().validate(shapes, dataGraph);
-
-            return convertValidationReport(jenaReport);
-
-        } catch (Exception e) {
-            log.error("Error during SHACL validation execution", e);
-            throw new ValidationException("SHACL validation execution failed", e);
-        }
+        org.apache.jena.shacl.Shapes shapes = org.apache.jena.shacl.Shapes.parse(shapesGraph);
+        ValidationReport jenaReport = ShaclValidator.get().validate(shapes, dataGraph);
+        return convertValidationReport(jenaReport);
     }
 
     private ISMDValidationReport convertValidationReport(ValidationReport jenaReport) {
@@ -343,9 +366,11 @@ public class SHACLRuleEngine {
 
             return executeValidationWithTimeout(dataModel, shapesModel);
 
+        } catch (ValidationRunException e) {
+            throw e;
         } catch (Exception e) {
             log.error("Targeted SHACL validation failed", e);
-            return ISMDValidationReport.error("Targeted validation execution failed: " + e.getMessage());
+            throw ValidationRunException.failed(e);
         }
     }
 

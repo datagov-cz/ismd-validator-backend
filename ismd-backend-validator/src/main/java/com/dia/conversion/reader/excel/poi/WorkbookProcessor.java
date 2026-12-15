@@ -17,7 +17,7 @@ public class WorkbookProcessor {
     public Sheet getSheet(Workbook workbook, String sheetName) throws ExcelReadingException {
         Sheet sheet = workbook.getSheet(sheetName);
         if (sheet == null) {
-            throw new ExcelReadingException("Required sheet not found: " + sheetName);
+            throw new ExcelReadingException("Sešit neobsahuje list „" + sheetName + "“. Použijte šablonu z metodiky popisu dat a názvy listů neměňte.");
         }
         return sheet;
     }

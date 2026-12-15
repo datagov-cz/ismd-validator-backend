@@ -1,9 +1,11 @@
 package com.dia.conversion.reader.ea;
 
 import com.dia.conversion.data.*;
+import com.dia.exception.FileContentException;
 import com.dia.exception.FileParsingException;
 import com.dia.utility.TemporalValues;
 import com.dia.utility.UtilityMethods;
+import com.dia.conversion.reader.xml.SecureXml;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.w3c.dom.Document;
@@ -11,7 +13,6 @@ import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 
 import javax.xml.parsers.DocumentBuilder;
-import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -46,9 +47,7 @@ public class EnterpriseArchitectReader {
                 log.info("Trying to parse XML with encoding: {}", charset.name());
                 String xmlContent = new String(content, charset);
 
-                DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-                factory.setNamespaceAware(true);
-                DocumentBuilder builder = factory.newDocumentBuilder();
+                DocumentBuilder builder = SecureXml.documentBuilderFactory().newDocumentBuilder();
 
                 return builder.parse(new ByteArrayInputStream(xmlContent.getBytes(StandardCharsets.UTF_8)));
 
@@ -66,7 +65,8 @@ public class EnterpriseArchitectReader {
 
         Element vocabularyPackage = findVocabularyPackageInMainModel(index);
         if (vocabularyPackage == null) {
-            throw new FileParsingException("No package with stereotype 'slovnikyPackage' found in the document");
+            throw new FileContentException("Export z Enterprise Architect neobsahuje balíček se stereotypem "
+                    + "„slovnikyPackage“. Slovník musí být v balíčku vytvořeném podle šablony z metodiky popisu dat.");
         }
 
         String vocabularyPackageId = vocabularyPackage.getAttribute(XMI_ID);

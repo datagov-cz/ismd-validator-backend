@@ -1,5 +1,6 @@
 package com.dia.conversion.reader.ssp;
 
+import com.dia.conversion.reader.ssp.config.SPARQLConfiguration;
 import com.dia.conversion.reader.ssp.data.ConceptData;
 import org.junit.jupiter.api.Test;
 
@@ -14,7 +15,7 @@ class SSPReaderBroaderTest {
     private static final String B1 = "https://slovník.gov.cz/test/pojem/b";
     private static final String B2 = "https://slovník.gov.cz/jiný/pojem/c";
 
-    private final SSPReader reader = new SSPReader(null);
+    private final SSPReader reader = new SSPReader(new SPARQLConfiguration());
 
     @Test
     void broader_accumulatesAcrossResultRows_withoutDuplicates() {

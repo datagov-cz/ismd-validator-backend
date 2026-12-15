@@ -14,8 +14,6 @@ public interface ValidationService {
 
     ISMDValidationReport validateModel(Model model);
 
-    ISMDValidationReport validateRdf(String rdfContent, String format);
-
     ISMDValidationReport validateTtl(String ttlContent);
 
     ISMDValidationReport validateTtlFile(MultipartFile file);

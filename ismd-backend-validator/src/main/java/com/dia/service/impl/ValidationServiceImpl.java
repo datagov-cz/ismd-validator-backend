@@ -3,8 +3,8 @@ package com.dia.service.impl;
 import com.dia.conversion.data.TransformationResult;
 import com.dia.exception.EmptyContentException;
 import com.dia.exception.InvalidFileException;
-import com.dia.exception.InvalidFormatException;
 import com.dia.exception.ValidationException;
+import com.dia.exception.ValidationRunException;
 import com.dia.service.ValidationService;
 import com.dia.service.record.ValidationConfigurationSummary;
 import com.dia.validation.config.RuleManager;
@@ -59,6 +59,9 @@ public class ValidationServiceImpl implements ValidationService {
             Model dataModel = extractDataModel(result, timing);
             return validateWithGlobal(dataModel);
 
+        } catch (ValidationRunException e) {
+            // No report could be made: an error code, never a result that reads as a finding in the vocabulary.
+            throw e;
         } catch (Exception e) {
             log.error("Validation failed for timing: {}", timing, e);
             return ISMDValidationReport.error("Validation failed: " + e.getMessage());
@@ -71,30 +74,6 @@ public class ValidationServiceImpl implements ValidationService {
         return validateWithGlobal(model);
     }
 
-
-    @Override
-    public ISMDValidationReport validateRdf(String rdfContent, String format) {
-        log.info("Starting RDF string validation with format: {}", format);
-
-        if (rdfContent == null || rdfContent.trim().isEmpty()) {
-            throw new EmptyContentException("RDF content cannot be null or empty");
-        }
-
-        if (format == null || format.trim().isEmpty()) {
-            throw new InvalidFormatException("RDF format cannot be null or empty");
-        }
-
-        try {
-            Model model = parseRdfString(rdfContent, format);
-            return validateWithGlobal(model);
-
-        } catch (ValidationException | InvalidFormatException e) {
-            throw e;
-        } catch (Exception e) {
-            log.error("Failed to parse RDF content for validation", e);
-            throw new ValidationException("Failed to parse RDF content: " + e.getMessage(), e);
-        }
-    }
 
     @Override
     public ISMDValidationReport validateTtl(String ttlContent) {
@@ -145,14 +124,15 @@ public class ValidationServiceImpl implements ValidationService {
      * Global results are prefixed with {@value #GLOBAL_MESSAGE_PREFIX} so users can tell
      * corpus findings apart from local ones. The global pass is fail-open: an unset or
      * unreachable corpus endpoint yields an empty global report, so the local results
-     * always stand on their own.
+     * always stand on their own. The global pass's status (OK / SKIPPED / UNAVAILABLE) is
+     * carried on the merged report so clients can tell "no conflicts" from "not checked".
      */
     private ISMDValidationReport validateWithGlobal(Model dataModel) {
         ISMDValidationReport local = shaclEngine.validate(dataModel);
         ISMDValidationReport global = globalEngine.validate(dataModel);
 
         if (global.results().isEmpty()) {
-            return local;
+            return global.global() == null ? local : local.withGlobal(global.global());
         }
 
         List<ValidationResult> merged = new ArrayList<>(local.results());
@@ -166,12 +146,12 @@ public class ValidationServiceImpl implements ValidationService {
                     r.value(),
                     r.nkdResource()));
         }
-        return new ISMDValidationReport(merged, Instant.now());
+        return new ISMDValidationReport(merged, Instant.now(), global.global());
     }
 
     private Model extractDataModel(TransformationResult result, ValidationTiming timing) {
         return switch (timing) {
-            case BEFORE_EXPORT -> result.getOntModel();
+            case BEFORE_EXPORT -> result.model();
             case JSON_EXPORT -> convertFromJsonLd(result);
             case TTL_EXPORT -> convertFromTtl(result);
         };
@@ -180,7 +160,7 @@ public class ValidationServiceImpl implements ValidationService {
     private Model convertFromJsonLd(TransformationResult result) {
         try {
             StringWriter writer = new StringWriter();
-            result.getOntModel().write(writer, "JSON-LD");
+            result.model().write(writer, "JSON-LD");
             String jsonLd = writer.toString();
 
             Model model = ModelFactory.createDefaultModel();
@@ -198,7 +178,7 @@ public class ValidationServiceImpl implements ValidationService {
     private Model convertFromTtl(TransformationResult result) {
         try {
             StringWriter writer = new StringWriter();
-            result.getOntModel().write(writer, "TTL");
+            result.model().write(writer, "TTL");
             String ttl = writer.toString();
 
             Model model = ModelFactory.createDefaultModel();
@@ -210,24 +190,6 @@ public class ValidationServiceImpl implements ValidationService {
         } catch (Exception e) {
             log.error("Failed to convert via TTL export", e);
             throw new ValidationException("TTL conversion failed", e);
-        }
-    }
-
-    private Model parseRdfString(String rdfContent, String format) {
-        try {
-            Model model = ModelFactory.createDefaultModel();
-
-            model.read(new StringReader(rdfContent), null, format);
-
-            log.debug("Parsed {} content into model with {} statements", format, model.size());
-            return model;
-
-        } catch (RiotException e) {
-            log.error("Failed to parse {} content - invalid syntax", format, e);
-            throw new ValidationException("Invalid " + format + " syntax: " + e.getMessage(), e);
-        } catch (Exception e) {
-            log.error("Failed to parse {} content", format, e);
-            throw new ValidationException("Failed to parse " + format + " content: " + e.getMessage(), e);
         }
     }
 

@@ -2,8 +2,9 @@ package com.dia.service.impl;
 
 import com.dia.exception.EmptyContentException;
 import com.dia.exception.InvalidFileException;
-import com.dia.exception.InvalidFormatException;
 import com.dia.exception.ValidationException;
+import com.dia.exception.ValidationRunException;
+import com.dia.enums.ErrorCode;
 import com.dia.conversion.data.TransformationResult;
 import com.dia.service.record.ValidationConfigurationSummary;
 import com.dia.validation.config.RuleManager;
@@ -14,7 +15,6 @@ import com.dia.validation.data.ISMDValidationReport;
 import com.dia.enums.ValidationTiming;
 import com.dia.validation.engine.SHACLRuleEngine;
 import com.dia.validation.global.GlobalValidationEngine;
-import org.apache.jena.ontology.OntModel;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.riot.Lang;
@@ -63,7 +63,7 @@ class ValidationServiceImplTest {
     private TransformationResult transformationResult;
 
     @Mock
-    private OntModel ontModel;
+    private Model ontModel;
 
     @Mock
     private Model model;
@@ -88,7 +88,7 @@ class ValidationServiceImplTest {
     @Test
     void testValidate_WithDefaultTiming() {
         // Arrange
-        when(transformationResult.getOntModel()).thenReturn(ontModel);
+        when(transformationResult.model()).thenReturn(ontModel);
 
         // Act
         ISMDValidationReport result = validationService.validate(transformationResult);
@@ -103,7 +103,7 @@ class ValidationServiceImplTest {
     @Test
     void testValidate_mergesGlobalResultsWithPrefix() {
         // Arrange: a real local report + a real global report from the corpus engine.
-        when(transformationResult.getOntModel()).thenReturn(ontModel);
+        when(transformationResult.model()).thenReturn(ontModel);
         ValidationResult local = new ValidationResult(
                 ValidationSeverity.WARNING, "Local finding", "local-rule", "n1", null, null);
         ValidationResult global = new ValidationResult(
@@ -127,9 +127,40 @@ class ValidationServiceImplTest {
     }
 
     @Test
+    void testValidate_carriesGlobalStatus_whenGlobalHasNoResults() {
+        when(transformationResult.model()).thenReturn(ontModel);
+        when(shaclEngine.validate(any(Model.class)))
+                .thenReturn(new ISMDValidationReport(List.of(), java.time.Instant.now()));
+        when(globalEngine.validate(any(Model.class)))
+                .thenReturn(ISMDValidationReport.empty()
+                        .withGlobal(com.dia.validation.GlobalValidationSummary.unavailable()));
+
+        ISMDValidationReport result = validationService.validate(transformationResult);
+
+        assertEquals(com.dia.validation.GlobalValidationStatus.UNAVAILABLE, result.global().status());
+    }
+
+    @Test
+    void testValidate_carriesGlobalStatus_whenResultsAreMerged() {
+        when(transformationResult.model()).thenReturn(ontModel);
+        when(shaclEngine.validate(any(Model.class)))
+                .thenReturn(new ISMDValidationReport(List.of(), java.time.Instant.now()));
+        ValidationResult global = new ValidationResult(
+                ValidationSeverity.INFO, "Corpus finding", "global-rule", "n2", null, null);
+        when(globalEngine.validate(any(Model.class)))
+                .thenReturn(new ISMDValidationReport(List.of(global), java.time.Instant.now(),
+                        com.dia.validation.GlobalValidationSummary.ok()));
+
+        ISMDValidationReport result = validationService.validate(transformationResult);
+
+        assertEquals(1, result.results().size());
+        assertEquals(com.dia.validation.GlobalValidationStatus.OK, result.global().status());
+    }
+
+    @Test
     void testValidate_WithSpecificTiming_BeforeExport() {
         // Arrange
-        when(transformationResult.getOntModel()).thenReturn(ontModel);
+        when(transformationResult.model()).thenReturn(ontModel);
 
         // Act
         ISMDValidationReport result = validationService.validate(transformationResult, ValidationTiming.BEFORE_EXPORT);
@@ -154,7 +185,7 @@ class ValidationServiceImplTest {
     @Test
     void testValidate_JsonExportConversionFails() {
         // Arrange
-        when(transformationResult.getOntModel()).thenReturn(ontModel);
+        when(transformationResult.model()).thenReturn(ontModel);
 
         doThrow(new RuntimeException("JSON-LD conversion failed"))
                 .when(ontModel).write(any(StringWriter.class), eq("JSON-LD"));
@@ -175,55 +206,6 @@ class ValidationServiceImplTest {
         assertNotNull(result);
         assertEquals(validationReport, result);
         verify(shaclEngine).validate(model);
-    }
-
-    @Test
-    void testValidateRdf_EmptyContent() {
-        // Arrange
-        String emptyContent = "";
-        String format = "TTL";
-
-        // Act & Assert
-        assertThrows(EmptyContentException.class, () ->
-            validationService.validateRdf(emptyContent, format));
-    }
-
-    @Test
-    void testValidateRdf_NullContent() {
-        // Arrange
-        String format = "TTL";
-
-        // Act & Assert
-        assertThrows(EmptyContentException.class, () ->
-            validationService.validateRdf(null, format));
-    }
-
-    @Test
-    void testValidateRdf_EmptyFormat() {
-        // Arrange
-        String content = "some content";
-        String format = "";
-
-        // Act & Assert
-        assertThrows(InvalidFormatException.class, () ->
-            validationService.validateRdf(content, format));
-    }
-
-    @Test
-    void testValidateRdf_ParseError() {
-        // Arrange
-        String invalidRdfContent = "invalid rdf content";
-        String format = "TTL";
-
-        try (MockedStatic<ModelFactory> modelFactory = mockStatic(ModelFactory.class)) {
-            Model parsedModel = mock(Model.class);
-            modelFactory.when(ModelFactory::createDefaultModel).thenReturn(parsedModel);
-            doThrow(new RiotException("Parse error")).when(parsedModel).read(any(java.io.Reader.class), isNull(), eq(format));
-
-            // Act & Assert
-            assertThrows(ValidationException.class, () ->
-                validationService.validateRdf(invalidRdfContent, format));
-        }
     }
 
     @Test
@@ -395,12 +377,37 @@ class ValidationServiceImplTest {
     @Test
     void testValidate_ExceptionHandling() {
         // Arrange
-        when(transformationResult.getOntModel()).thenThrow(new RuntimeException("Unexpected error"));
+        when(transformationResult.model()).thenThrow(new RuntimeException("Unexpected error"));
 
         // Act
         ISMDValidationReport result = validationService.validate(transformationResult, ValidationTiming.BEFORE_EXPORT);
 
         // Assert
         assertNotNull(result);
+    }
+
+    @Test
+    void validate_runThatCannotFinish_propagates_notAnErrorResult() {
+        when(transformationResult.model()).thenReturn(ontModel);
+        ValidationRunException busy = ValidationRunException.busy(30_000);
+        when(shaclEngine.validate(any(Model.class))).thenThrow(busy);
+
+        ValidationRunException thrown = assertThrows(ValidationRunException.class,
+                () -> validationService.validate(transformationResult));
+
+        assertSame(busy, thrown);
+        verifyNoInteractions(globalEngine);
+    }
+
+    @Test
+    void validateTtl_runThatTimesOut_propagatesUnwrapped() {
+        ValidationRunException timedOut = ValidationRunException.timedOut(10_000);
+        when(shaclEngine.validate(any(Model.class))).thenThrow(timedOut);
+
+        ValidationRunException thrown = assertThrows(ValidationRunException.class,
+                () -> validationService.validateTtl("<https://slovník.gov.cz/a> a <https://slovník.gov.cz/B> ."));
+
+        assertSame(timedOut, thrown);
+        assertEquals(ErrorCode.VALIDATION_TIMEOUT, thrown.getErrorCode());
     }
 }

@@ -2,13 +2,17 @@ package com.dia.config;
 
 import com.dia.controller.dto.ApiResponseDto;
 import com.dia.controller.dto.ConformanceIssueDto;
+import com.dia.controller.dto.DuplicateConceptNamesDto;
 import com.dia.controller.dto.OfnConformanceFailureDto;
 import com.dia.enums.ErrorCode;
 import com.dia.exception.*;
+import com.dia.validation.sparql.SparqlEndpointUnavailableException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
@@ -17,6 +21,7 @@ import org.springframework.web.method.annotation.HandlerMethodValidationExceptio
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.io.IOException;
 
@@ -28,6 +33,27 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponseDto<Void>> handleUnsupportedMediaType(HttpMediaTypeNotSupportedException e) {
         log.warn("Unsupported media type: {}", e.getMessage());
         return error(ErrorCode.UNSUPPORTED_MEDIA_TYPE);
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ApiResponseDto<Void>> handleNoResource(
+            org.springframework.web.servlet.resource.NoResourceFoundException e) {
+        log.debug("No resource: {}", e.getMessage());
+        return error(ErrorCode.NOT_FOUND);
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiResponseDto<Void>> handleMethodNotSupported(
+            org.springframework.web.HttpRequestMethodNotSupportedException e) {
+        log.warn("Method not supported: {}", e.getMessage());
+        return error(ErrorCode.METHOD_NOT_ALLOWED);
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotAcceptableException.class)
+    public ResponseEntity<ApiResponseDto<Void>> handleNotAcceptable(
+            org.springframework.web.HttpMediaTypeNotAcceptableException e) {
+        log.warn("Not acceptable: {}", e.getMessage());
+        return error(ErrorCode.NOT_ACCEPTABLE);
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
@@ -144,6 +170,17 @@ public class GlobalExceptionHandler {
                 new OfnConformanceFailureDto(e.getVocabularyIri(), ConformanceIssueDto.from(e.getIssues())));
     }
 
+    /** Concepts share a name: every shared name is returned with its concepts, so the user knows what to rename. */
+    @ExceptionHandler(DuplicateConceptNamesException.class)
+    public ResponseEntity<ApiResponseDto<DuplicateConceptNamesDto>> handleDuplicateConceptNames(
+            DuplicateConceptNamesException e) {
+        log.info("Conversion refused: {} duplicate concept name(s)", e.getDuplicates().size());
+        return error(ErrorCode.VOCABULARY_DUPLICATE_CONCEPT_NAMES, e.getMessage(), new DuplicateConceptNamesDto(
+                e.getDuplicates().stream()
+                        .map(d -> new DuplicateConceptNamesDto.Duplicate(d.name(), d.language(), d.conceptIris()))
+                        .toList()));
+    }
+
     @ExceptionHandler(ConversionException.class)
     public ResponseEntity<ApiResponseDto<Void>> handleConversion(ConversionException e) {
         log.error("Conversion failed: {}", e.getMessage(), e);
@@ -168,6 +205,22 @@ public class GlobalExceptionHandler {
         return error(ErrorCode.VALIDATION_FAILED, e.getMessage());
     }
 
+    /** Busy (503, retry later), timed out (422, the vocabulary is too heavy) or failed (500): no report was made. */
+    @ExceptionHandler(ValidationRunException.class)
+    public ResponseEntity<ApiResponseDto<Void>> handleValidationRun(ValidationRunException e) {
+        log.warn("Validation could not run ({}): {}", e.getErrorCode(), e.getMessage());
+        return error(e.getErrorCode(), e.getMessage());
+    }
+
+    /** A source read with SPARQL (SSP) did not answer: fail closed rather than convert part of a vocabulary. */
+    @ExceptionHandler(SparqlEndpointUnavailableException.class)
+    public ResponseEntity<ApiResponseDto<Void>> handleSparqlEndpointUnavailable(SparqlEndpointUnavailableException e) {
+        log.error("{} unavailable: {}", e.getEndpointLabel(), e.getMessage(), e);
+        String message = e.getEndpointLabel() == null ? null
+                : e.getEndpointLabel() + " data nejsou momentálně dostupná, zkuste to prosím později.";
+        return error(ErrorCode.SPARQL_ENDPOINT_UNAVAILABLE, message);
+    }
+
     /** The output is withheld, but the results travel as data so the user can see what to fix. */
     @ExceptionHandler(ValidationReportHasErrorsException.class)
     public ResponseEntity<ApiResponseDto<Object>> handleValidationReportHasErrors(ValidationReportHasErrorsException e) {
@@ -184,7 +237,8 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(IOException.class)
     public ResponseEntity<ApiResponseDto<Void>> handleIOException(IOException e) {
         log.error("IO exception: {}", e.getMessage(), e);
-        return error(ErrorCode.IO_ERROR, e.getMessage());
+        // The message names hosts, addresses and network failures: it stays in the log.
+        return error(ErrorCode.IO_ERROR);
     }
 
     @ExceptionHandler(Exception.class)

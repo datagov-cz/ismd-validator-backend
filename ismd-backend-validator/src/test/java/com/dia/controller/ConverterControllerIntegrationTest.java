@@ -17,7 +17,7 @@ import com.dia.validation.data.ISMDValidationReport;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.apache.jena.ontology.OntModel;
+import org.apache.jena.rdf.model.Model;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -71,6 +71,9 @@ class ConverterControllerIntegrationTest {
     @MockitoBean
     private DetailedValidationReportService detailedValidationReportService;
 
+    @MockitoBean
+    private com.dia.service.UrlFileDownloader urlFileDownloader;
+
 
     @MockitoBean
     private com.dia.validation.config.ValidationConfiguration validationConfiguration;
@@ -86,6 +89,10 @@ class ConverterControllerIntegrationTest {
         );
     }
 
+    private static final String UNSUPPORTED_INPUT = "Nepodporovaný formát souboru. Nahrajte sešit Excel (.xlsx), "
+            + "export z Archi (.xml), export z Enterprise Architect (.xml, .xmi) nebo slovník v Turtle (.ttl). "
+            + "Soubor XML musí být export modelu, ne jiný dokument XML.";
+
     static Stream<Arguments> fileValidationProvider() {
         return Stream.of(
                 Arguments.of("Empty file",
@@ -93,10 +100,10 @@ class ConverterControllerIntegrationTest {
                         400, ErrorCode.UPLOAD_FILE_MISSING, "Nebyl vložen žádný soubor."),
                 Arguments.of("Oversized file",
                         new MockMultipartFile("file", "large.xml", "application/xml", new byte[5_242_881]),
-                        415, ErrorCode.UNSUPPORTED_FORMAT, "Nepodporovaný formát souboru."), // Springboot has global file size limit that throws 415
+                        415, ErrorCode.UNSUPPORTED_FORMAT, UNSUPPORTED_INPUT), // Springboot has global file size limit that throws 415
                 Arguments.of("Unsupported format",
                         new MockMultipartFile("file", "test.pdf", "application/pdf", "PDF content".getBytes()),
-                        415, ErrorCode.UNSUPPORTED_FORMAT, "Nepodporovaný formát souboru.")
+                        415, ErrorCode.UNSUPPORTED_FORMAT, UNSUPPORTED_INPUT)
         );
     }
 
@@ -158,9 +165,9 @@ class ConverterControllerIntegrationTest {
         // Create a mock ConversionResult with a transformation result
         mockConversionResult = mock(ConversionResult.class);
         TransformationResult mockTransformationResult = mock(TransformationResult.class);
-        OntModel mockOntModel = mock(OntModel.class);
+        Model mockModel = mock(Model.class);
         when(mockConversionResult.getTransformationResult()).thenReturn(mockTransformationResult);
-        when(mockTransformationResult.getOntModel()).thenReturn(mockOntModel);
+        when(mockTransformationResult.model()).thenReturn(mockModel);
 
         // Create mock validation objects
         ISMDValidationReport mockValidationReport = mock(ISMDValidationReport.class);
@@ -171,7 +178,7 @@ class ConverterControllerIntegrationTest {
         when(validationService.validate(any(TransformationResult.class))).thenReturn(mockValidationReport);
         when(validationService.validateTtlFile(any(MultipartFile.class))).thenReturn(mockValidationReport);
         when(validationReportService.convertToDto(any(ISMDValidationReport.class))).thenReturn(mockValidationResults);
-        when(detailedValidationReportService.generateDetailedReport(any(ISMDValidationReport.class), any(OntModel.class)))
+        when(detailedValidationReportService.generateDetailedReport(any(ISMDValidationReport.class), any(Model.class)))
                 .thenReturn(mockDetailedReport);
         when(detailedValidationReportService.generateDetailedReportFromTtlFile(any(ISMDValidationReport.class), any(MultipartFile.class)))
                 .thenReturn(mockDetailedReport);
@@ -234,6 +241,23 @@ class ConverterControllerIntegrationTest {
         } else {
             verify(converterService).exportToTurtle(eq(FileFormat.ARCHI_XML), any());
         }
+    }
+
+    /** A fileUrl goes through the guarded downloader; its rejection is a 400, never an IO_ERROR. */
+    @Test
+    void fileUrl_rejectedByDownloader_400UrlRejected() throws Exception {
+        when(urlFileDownloader.download("https://[::1]/slovnik.ttl"))
+                .thenThrow(new com.dia.exception.UrlDownloadException("Soubor z uvedené URL nelze stáhnout."));
+
+        MvcResult result = mockMvc.perform(multipart("/api/converter/convert")
+                        .param("fileUrl", "https://[::1]/slovnik.ttl"))
+                .andExpect(status().isBadRequest())
+                .andReturn();
+
+        assertTrue(result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8)
+                .contains("UPLOAD_URL_REJECTED"));
+        verify(urlFileDownloader).download("https://[::1]/slovnik.ttl");
+        verifyNoInteractions(converterService, validationService);
     }
 
     @Test
@@ -752,6 +776,28 @@ class ConverterControllerIntegrationTest {
     }
 
     @Test
+    void duplicateConceptNames_rejectWholeRequest400_withEveryDuplicate() throws Exception {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "test.xml", "application/xml", minimalArchiXML.getBytes(StandardCharsets.UTF_8));
+        when(converterService.processArchiFile(anyString())).thenThrow(new com.dia.exception.DuplicateConceptNamesException(
+                List.of(new com.dia.conversion.transformer.DuplicateConceptNames.Duplicate("Řidič", "cs",
+                        List.of("https://slovník.gov.cz/x/pojem/řidič", "https://slovník.gov.cz/x/pojem/řidič-2")))));
+
+        MvcResult result = mockMvc.perform(multipart("/api/converter/convert").file(file))
+                .andExpect(status().isBadRequest())
+                .andReturn();
+
+        JsonNode body = objectMapper.readTree(result.getResponse().getContentAsString());
+        assertFalse(body.get("success").asBoolean());
+        assertEquals(ErrorCode.VOCABULARY_DUPLICATE_CONCEPT_NAMES.name(), body.get("errorCode").asText());
+        assertEquals("Slovník obsahuje více pojmů se stejným názvem: „Řidič“ (2×). Každý pojem musí mít ve slovníku "
+                + "jedinečný název.", body.get("message").asText());
+        assertEquals("Řidič", body.at("/data/duplicates/0/name").asText());
+        assertEquals(2, body.at("/data/duplicates/0/conceptIris").size());
+        verify(converterService, never()).exportToTurtle(any(), any());
+    }
+
+    @Test
     void vocabularyNotOfn_isRejected400_withEveryVocabularyIssue() throws Exception {
         MockMultipartFile file = new MockMultipartFile(
                 "file", "test.xml", "application/xml", minimalArchiXML.getBytes(StandardCharsets.UTF_8));
@@ -910,5 +956,41 @@ class ConverterControllerIntegrationTest {
         verify(converterService).processArchiFile(anyString());
         verify(validationService).validate(any(TransformationResult.class));
         verifyNoInteractions(validationReportService);
+    }
+
+    @Test
+    void detailedReportCsv_isUtf8AttachmentWithBomAndSafeFilename() throws Exception {
+        when(detailedValidationReportService.generateCSV(any())).thenReturn("Concept_IRI\nžluťoučký\n");
+        String body = "{\"detailedReport\":{\"ontology\":{\"name\":{},\"description\":{}},\"validation\":{}}}";
+
+        MvcResult result = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/converter/convert/detailed-report/csv")
+                        .param("filename", "../Příliš \"zlý\"\r\nX-Evil: 1")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        String disposition = result.getResponse().getHeader("Content-Disposition");
+        assertNotNull(disposition);
+        assertTrue(disposition.startsWith("attachment;"), disposition);
+        assertTrue(disposition.contains("filename*=UTF-8''"), disposition);
+        assertFalse(disposition.contains("\r") || disposition.contains("\n") || disposition.contains("/"), disposition);
+        assertTrue(java.net.URLDecoder.decode(disposition, StandardCharsets.UTF_8).contains("Příliš"), disposition);
+
+        byte[] bytes = result.getResponse().getContentAsByteArray();
+        assertArrayEquals(new byte[]{(byte) 0xEF, (byte) 0xBB, (byte) 0xBF}, java.util.Arrays.copyOf(bytes, 3));
+        assertTrue(new String(bytes, StandardCharsets.UTF_8).contains("žluťoučký"));
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "report, report",
+            "'', validation-report",
+            "../../etc/passwd, _.._etc_passwd",
+            "slovník-2026, slovník-2026"
+    })
+    void sanitizeDownloadFilename(String raw, String expected) {
+        assertEquals(expected, ConverterController.sanitizeDownloadFilename(raw));
     }
 }

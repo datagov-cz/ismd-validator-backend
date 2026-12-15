@@ -1,5 +1,6 @@
 package com.dia.validation.engine;
 
+import com.dia.validation.support.EnabledIfRulesEnabled;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.shacl.ShaclValidator;
@@ -18,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Runs the real {@code local-iri-končí-lomítkem.ttl} rule file against small Turtle inputs.
  */
+@EnabledIfRulesEnabled("local-iri-končí-lomítkem")
 class TrailingSlashIriRuleTest {
 
     private static final String RULE_FILE = "validation/rules/local-iri-končí-lomítkem.ttl";

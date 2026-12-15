@@ -1,7 +1,6 @@
 package com.dia.controller;
 
 import com.dia.controller.dto.ConformanceIssueDto;
-import com.dia.controller.data.UrlMultipartFile;
 import com.dia.controller.dto.ApiResponseDto;
 import com.dia.controller.dto.ConversionResponseDto;
 import com.dia.controller.dto.DetailedReportCsvRequestDto;
@@ -11,7 +10,6 @@ import com.dia.enums.ErrorCode;
 import com.dia.enums.FileFormat;
 import com.dia.exception.*;
 import com.dia.service.*;
-import com.dia.utility.UtilityMethods;
 import com.dia.validation.ValidationSeverity;
 import com.dia.validation.data.DetailedValidationReportDto;
 import com.dia.validation.data.ISMDValidationReport;
@@ -19,29 +17,19 @@ import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.jena.ontology.OntModel;
+import org.apache.jena.rdf.model.Model;
 import org.slf4j.MDC;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
-import org.springframework.web.multipart.MultipartHttpServletRequest;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.net.InetAddress;
-import java.net.URL;
-import java.net.UnknownHostException;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
-import java.util.regex.Pattern;
 
 import static com.dia.constants.FormatConstants.Converter.*;
 import static com.dia.enums.FileFormat.*;
@@ -52,19 +40,16 @@ import static com.dia.enums.FileFormat.*;
 @Slf4j
 public class ConverterController {
 
-    private static final Duration DOWNLOAD_TIMEOUT = Duration.ofSeconds(30);
-    private static final Set<String> ALLOWED_PROTOCOLS = Set.of("https");
-    private static final Pattern PRIVATE_IP_PATTERN = Pattern.compile(
-            "^(10\\.|172\\.(1[6-9]|2\\d|3[0-1])\\.|192\\.168\\.|127\\.|169\\.254\\.|::1|fc00:|fe80:)"
-    );
-
     private final ConverterService converterService;
     private final ValidationService validationService;
     private final ValidationReportService validationReportService;
     private final DetailedValidationReportService detailedValidationReportService;
     private final com.dia.validation.config.ValidationConfiguration validationConfiguration;
+    private final UrlFileDownloader urlFileDownloader;
 
-    private HttpClient httpClient;
+    private static final String UNSUPPORTED_INPUT_MESSAGE = "Nepodporovaný formát souboru. Nahrajte sešit Excel "
+            + "(.xlsx), export z Archi (.xml), export z Enterprise Architect (.xml, .xmi) nebo slovník v Turtle (.ttl). "
+            + "Soubor XML musí být export modelu, ne jiný dokument XML.";
 
     @Operation(
             summary = "Konverze slovníku ze souboru nebo URL do formátu dle OFN a jeho export dle parametrů,",
@@ -97,14 +82,14 @@ public class ConverterController {
             throw new UploadRequestException(ErrorCode.UPLOAD_SOURCE_AMBIGUOUS);
         }
 
-        if (!validateSingleFileUpload(request, requestId)) {
+        if (!ConversionInput.isSingleFile(request)) {
             throw new UploadRequestException(ErrorCode.UPLOAD_MULTIPLE_FILES);
         }
 
         MultipartFile processedFile = file;
 
         if (fileUrl != null) {
-            processedFile = downloadAsMultipartFile(fileUrl);
+            processedFile = urlFileDownloader.download(fileUrl);
         }
 
         if (processedFile == null || processedFile.isEmpty()) {
@@ -112,10 +97,10 @@ public class ConverterController {
             throw new UploadRequestException(ErrorCode.UPLOAD_FILE_MISSING);
         }
 
-        FileFormat fileFormat = checkFileFormat(processedFile);
+        FileFormat fileFormat = ConversionInput.formatOf(processedFile);
         if (fileFormat == UNSUPPORTED) {
             log.warn("Unsupported file type upload attempt");
-            throw new UnsupportedFormatException(ErrorCode.UNSUPPORTED_FORMAT.getDefaultMessage());
+            throw new UnsupportedFormatException(UNSUPPORTED_INPUT_MESSAGE);
         }
 
         log.info("File format determined: requestId={}, format={}", requestId, fileFormat);
@@ -129,7 +114,7 @@ public class ConverterController {
                 ISMDValidationReport report = validationService.validate(conversionResult.getTransformationResult());
                 ValidationResultsDto results = convertReportToDto(report);
                 DetailedValidationReportDto detailedReport = Boolean.TRUE.equals(includeDetailedReport) ?
-                        generateDetailedValidationReport(report, conversionResult.getTransformationResult().getOntModel(), requestId) : null;
+                        generateDetailedValidationReport(report, conversionResult.getTransformationResult().model(), requestId) : null;
 
                 ResponseEntity<ApiResponseDto<ConversionResponseDto>> response = getResponseEntity(
                         outputFormat, fileFormat, conversionResult, results, detailedReport
@@ -145,7 +130,7 @@ public class ConverterController {
                 ISMDValidationReport report = validationService.validate(conversionResult.getTransformationResult());
                 ValidationResultsDto results = convertReportToDto(report);
                 DetailedValidationReportDto detailedReport = Boolean.TRUE.equals(includeDetailedReport) ?
-                        generateDetailedValidationReport(report, conversionResult.getTransformationResult().getOntModel(), requestId) : null;
+                        generateDetailedValidationReport(report, conversionResult.getTransformationResult().model(), requestId) : null;
 
                 ResponseEntity<ApiResponseDto<ConversionResponseDto>> response = getResponseEntity(
                         outputFormat, fileFormat, conversionResult, results, detailedReport
@@ -161,7 +146,7 @@ public class ConverterController {
                 ISMDValidationReport report = validationService.validate(conversionResult.getTransformationResult());
                 ValidationResultsDto results = convertReportToDto(report);
                 DetailedValidationReportDto detailedReport = Boolean.TRUE.equals(includeDetailedReport) ?
-                        generateDetailedValidationReport(report, conversionResult.getTransformationResult().getOntModel(), requestId) : null;
+                        generateDetailedValidationReport(report, conversionResult.getTransformationResult().model(), requestId) : null;
 
                 ResponseEntity<ApiResponseDto<ConversionResponseDto>> response = getResponseEntity(
                         outputFormat, fileFormat, conversionResult, results, detailedReport
@@ -210,7 +195,7 @@ public class ConverterController {
         ISMDValidationReport report = validationService.validate(conversionResult.getTransformationResult());
         ValidationResultsDto results = convertReportToDto(report);
         DetailedValidationReportDto detailedReport = Boolean.TRUE.equals(includeDetailedReport) ?
-                generateDetailedValidationReport(report, conversionResult.getTransformationResult().getOntModel(), requestId) : null;
+                generateDetailedValidationReport(report, conversionResult.getTransformationResult().model(), requestId) : null;
 
         ResponseEntity<ApiResponseDto<ConversionResponseDto>> response = getResponseEntity(outputFormat, SSP, conversionResult, results, detailedReport);
         log.info("SSP ontology successfully converted: requestId={}, inputFormat={}, outputFormat={}",
@@ -238,19 +223,19 @@ public class ConverterController {
         }
         String csvContent = detailedValidationReportService.generateCSV(detailedReport);
 
-        byte[] csvBytes = csvContent.getBytes(StandardCharsets.UTF_8);
+        // UTF-8 BOM so that Excel opens Czech text correctly.
+        byte[] csvBytes = ("\uFEFF" + csvContent).getBytes(StandardCharsets.UTF_8);
 
         String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss"));
-        String finalFilename = filename + "_" + timestamp + ".csv";
+        String finalFilename = sanitizeDownloadFilename(filename) + "_" + timestamp + ".csv";
 
         HttpHeaders headers = new HttpHeaders();
 
         headers.setContentType(MediaType.parseMediaType("text/csv; charset=UTF-8"));
-        headers.setContentDispositionFormData("attachment", finalFilename);
+        headers.setContentDisposition(ContentDisposition.attachment()
+                .filename(finalFilename, StandardCharsets.UTF_8)
+                .build());
         headers.setContentLength(csvBytes.length);
-
-        headers.add("Content-Transfer-Encoding", "binary");
-        headers.add("Accept-Ranges", "bytes");
 
         headers.setCacheControl("no-cache, no-store, must-revalidate");
         headers.setPragma("no-cache");
@@ -262,103 +247,6 @@ public class ConverterController {
         return ResponseEntity.ok()
                 .headers(headers)
                 .body(csvBytes);
-    }
-
-    private boolean validateSingleFileUpload(HttpServletRequest request, String requestId) {
-        if (request instanceof MultipartHttpServletRequest multipartRequest) {
-
-            int totalFiles = 0;
-            Map<String, List<MultipartFile>> fileMap = multipartRequest.getMultiFileMap();
-
-            for (Map.Entry<String, List<MultipartFile>> entry : fileMap.entrySet()) {
-                totalFiles += entry.getValue().size();
-            }
-
-            if (totalFiles > 1) {
-                log.warn("Multiple files upload rejected: requestId={}, fileCount={}", requestId, totalFiles);
-                return false;
-            }
-
-            log.debug("Single file validation passed: requestId={}", requestId);
-        }
-        return true;
-    }
-
-    private FileFormat checkFileFormat(MultipartFile file) throws IOException {
-        String filename = file.getOriginalFilename() != null ? file.getOriginalFilename() : "unknown";
-        log.debug("Checking file format: filename={}", filename);
-
-        if (checkForXlsx(file)) {
-            log.debug("XLSX format detected: filename={}", filename);
-            return XLSX;
-        } else if (checkForXmlOrXmi(file) == ARCHI_XML) {
-            log.debug("Archi XML format detected: filename={}", filename);
-            return ARCHI_XML;
-        } else if (checkForXmlOrXmi(file) == XMI) {
-            log.debug("XMI format detected: filename={}", filename);
-            return XMI;
-        } else if (checkForTurtle(file) == TURTLE) {
-            log.debug("Turtle format detected: filename={}", filename);
-            return TURTLE;
-        }
-
-        log.debug("Unsupported format detected: filename={}, contentType={}",
-                filename, file.getContentType());
-        return UNSUPPORTED;
-    }
-
-    private boolean checkForXlsx(MultipartFile file) {
-        String fileName = file.getOriginalFilename();
-        if (fileName != null) {
-            String extension = fileName.substring(fileName.lastIndexOf(".") + 1).toLowerCase();
-            return extension.equals("xlsx");
-        }
-        return false;
-    }
-
-    private FileFormat checkForXmlOrXmi(MultipartFile file) throws IOException {
-        String contentType = file.getContentType();
-        if (contentType != null && (contentType.equals("application/xml")
-                || contentType.equals("text/xml")
-                || contentType.contains("xml"))) {
-
-            byte[] bytes = new byte[4096];
-            int bytesRead;
-            try (InputStream stream = file.getInputStream()) {
-                bytesRead = stream.read(bytes);
-            }
-            if (bytesRead > 0) {
-                String xmlHeader = new String(bytes, StandardCharsets.UTF_8);
-
-                if (xmlHeader.contains(ARCHI_3_HEADER)
-                        || xmlHeader.contains(ARCHIMATE_HEADER)) {
-                    return ARCHI_XML;
-                }
-
-                if (xmlHeader.contains(XMI_HEADER)
-                        || xmlHeader.contains("xmi:version=\"2.1\"")
-                        || xmlHeader.contains("xmi:version=\"2.0\"")
-                        || xmlHeader.contains("xmi:XMI")
-                        || xmlHeader.contains("<xmi:XMI")) {
-                    return XMI;
-                }
-            }
-        }
-        return UNSUPPORTED;
-    }
-
-    private FileFormat checkForTurtle(MultipartFile file) {
-        String contentType = file.getContentType();
-        if (contentType != null && contentType.equals("text/turtle")) {
-            return TURTLE;
-        }
-        String fileName = file.getOriginalFilename();
-
-        if (Objects.requireNonNull(fileName).endsWith(".ttl")) {
-            return TURTLE;
-        }
-
-        return UNSUPPORTED;
     }
 
     private ResponseEntity<ApiResponseDto<ConversionResponseDto>> getResponseEntity(
@@ -435,11 +323,13 @@ public class ConverterController {
         try {
             return validationReportService.convertToDto(report);
         } catch (Exception e) {
-            return null;
+            // Fail closed: without results the error gate cannot decide, so never return output.
+            log.error("Failed to convert validation report to DTO", e);
+            throw new ValidationException("Nepodařilo se sestavit výsledky validace.", e);
         }
     }
 
-    private DetailedValidationReportDto generateDetailedValidationReport(ISMDValidationReport report, OntModel model, String requestId) {
+    private DetailedValidationReportDto generateDetailedValidationReport(ISMDValidationReport report, Model model, String requestId) {
         try {
             log.debug("Generating detailed validation report: requestId={}", requestId);
 
@@ -478,62 +368,13 @@ public class ConverterController {
         }
     }
 
-    private MultipartFile downloadAsMultipartFile(String fileUrl) throws Exception {
-        if (httpClient == null) {
-            httpClient = HttpClient.newBuilder()
-                    .connectTimeout(DOWNLOAD_TIMEOUT)
-                    .build();
+    /** Letters (incl. Czech), digits, dot, dash, underscore and space only; never empty; max 100 chars. */
+    static String sanitizeDownloadFilename(String raw) {
+        String cleaned = raw == null ? "" : raw.replaceAll("[^\\p{L}\\p{N}._ -]", "_").strip();
+        cleaned = cleaned.replaceAll("^\\.+", "");
+        if (cleaned.isEmpty()) {
+            cleaned = "validation-report";
         }
-
-        URL url = UtilityMethods.validateUrl(fileUrl, ALLOWED_PROTOCOLS);
-
-        performSecurityChecks(url);
-
-        log.info("Downloading file from URL: {}", fileUrl);
-
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(url.toURI())
-                .timeout(DOWNLOAD_TIMEOUT)
-                .GET()
-                .build();
-
-        HttpResponse<byte[]> response = httpClient.send(request,
-                HttpResponse.BodyHandlers.ofByteArray());
-
-        if (response.statusCode() != 200) {
-            throw new UrlDownloadException("Chyba při stahování souboru z URL. HTTP " + response.statusCode());
-        }
-
-        byte[] fileContent = response.body();
-
-        if (fileContent.length == 0) {
-            throw new UrlDownloadException("Stažený soubor je prázdný.");
-        }
-
-        String filename = UtilityMethods.extractFilenameFromUrl(url);
-
-        log.info("Soubor úspěšně stažen: název={}, velikost={}", filename, fileContent.length);
-
-        return new UrlMultipartFile(fileContent, filename, UtilityMethods.extractContentType(response, filename));
-    }
-
-    private void performSecurityChecks(URL url) throws UnknownHostException {
-        InetAddress address = InetAddress.getByName(url.getHost());
-        String hostAddress = address.getHostAddress();
-
-        if (PRIVATE_IP_PATTERN.matcher(hostAddress).find()) {
-            throw new UrlDownloadException("Přístup k privátním IP adresám není povolen.");
-        }
-
-        if ("localhost".equalsIgnoreCase(url.getHost()) ||
-                "127.0.0.1".equals(url.getHost()) ||
-                "0.0.0.0".equals(url.getHost())) {
-            throw new UrlDownloadException("Přístup k localhost není povolen.");
-        }
-
-        int port = url.getPort() == -1 ? url.getDefaultPort() : url.getPort();
-        if (port != 80 && port != 443) {
-            log.warn("Nestandardní port detekován: {}", port);
-        }
+        return cleaned.length() > 100 ? cleaned.substring(0, 100) : cleaned;
     }
 }

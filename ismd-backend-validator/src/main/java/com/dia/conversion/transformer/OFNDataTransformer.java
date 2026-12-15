@@ -4,6 +4,7 @@ import com.dia.conversion.data.OntologyData;
 import com.dia.conversion.data.TransformationResult;
 import com.dia.conversion.data.VocabularyMetadata;
 import com.dia.exception.ConversionException;
+import com.dia.exception.DuplicateConceptNamesException;
 import com.dia.exception.JsonExportException;
 import com.dia.exception.MissingVocabularyNameException;
 import com.dia.exception.OfnConformanceException;
@@ -77,15 +78,21 @@ public class OFNDataTransformer {
             }
 
             Model model = rdf.toModel(gated.document());
+            List<DuplicateConceptNames.Duplicate> duplicates = DuplicateConceptNames.find(model,
+                    built.sameNameConcepts());
+            if (!duplicates.isEmpty()) {
+                log.warn("Vocabulary has concepts sharing a name: {}", duplicates);
+                throw new DuplicateConceptNamesException(duplicates);
+            }
             log.info("Transformation completed: {} concepts, {} triples, {} conformance issue(s)",
                     gated.document().path("pojmy").size(), model.size(), issues.size());
 
             return new TransformationResult(gated.document(), model, issues, metadata.getName(), effectiveNamespace);
-        } catch (OfnConformanceException e) {
+        } catch (OfnConformanceException | DuplicateConceptNamesException e) {
             throw e;
         } catch (Exception e) {
             log.error("Transformation failed", e);
-            throw new ConversionException("Failed to transform ontology data", e);
+            throw new ConversionException("Během převodu slovníku do OFN došlo k nečekané chybě.", e);
         }
     }
 

@@ -1,5 +1,6 @@
 package com.dia.validation.engine;
 
+import com.dia.validation.support.EnabledIfRulesEnabled;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.shacl.ShaclValidator;
@@ -20,6 +21,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Runs the real {@code local-zdroj-pojmu.ttl} and {@code local-definice-bez-zdroje.ttl} rule files
  * against small Turtle inputs.
  */
+@EnabledIfRulesEnabled({"local-zdroj-pojmu", "local-definice-bez-zdroje"})
 class ConceptSourceRulesTest {
 
     private static final String MISSING_SOURCE_SHAPE = "https://slovník.gov.cz/shacl/lokální/pojem-nemá-zdroj";
