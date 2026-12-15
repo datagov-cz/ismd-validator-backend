@@ -237,7 +237,8 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(IOException.class)
     public ResponseEntity<ApiResponseDto<Void>> handleIOException(IOException e) {
         log.error("IO exception: {}", e.getMessage(), e);
-        return error(ErrorCode.IO_ERROR, e.getMessage());
+        // The message names hosts, addresses and network failures: it stays in the log.
+        return error(ErrorCode.IO_ERROR);
     }
 
     @ExceptionHandler(Exception.class)
