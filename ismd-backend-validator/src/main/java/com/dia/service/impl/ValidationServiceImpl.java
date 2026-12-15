@@ -3,7 +3,6 @@ package com.dia.service.impl;
 import com.dia.conversion.data.TransformationResult;
 import com.dia.exception.EmptyContentException;
 import com.dia.exception.InvalidFileException;
-import com.dia.exception.InvalidFormatException;
 import com.dia.exception.ValidationException;
 import com.dia.exception.ValidationRunException;
 import com.dia.service.ValidationService;
@@ -75,30 +74,6 @@ public class ValidationServiceImpl implements ValidationService {
         return validateWithGlobal(model);
     }
 
-
-    @Override
-    public ISMDValidationReport validateRdf(String rdfContent, String format) {
-        log.info("Starting RDF string validation with format: {}", format);
-
-        if (rdfContent == null || rdfContent.trim().isEmpty()) {
-            throw new EmptyContentException("RDF content cannot be null or empty");
-        }
-
-        if (format == null || format.trim().isEmpty()) {
-            throw new InvalidFormatException("RDF format cannot be null or empty");
-        }
-
-        try {
-            Model model = parseRdfString(rdfContent, format);
-            return validateWithGlobal(model);
-
-        } catch (ValidationException | InvalidFormatException e) {
-            throw e;
-        } catch (Exception e) {
-            log.error("Failed to parse RDF content for validation", e);
-            throw new ValidationException("Failed to parse RDF content: " + e.getMessage(), e);
-        }
-    }
 
     @Override
     public ISMDValidationReport validateTtl(String ttlContent) {
@@ -215,24 +190,6 @@ public class ValidationServiceImpl implements ValidationService {
         } catch (Exception e) {
             log.error("Failed to convert via TTL export", e);
             throw new ValidationException("TTL conversion failed", e);
-        }
-    }
-
-    private Model parseRdfString(String rdfContent, String format) {
-        try {
-            Model model = ModelFactory.createDefaultModel();
-
-            model.read(new StringReader(rdfContent), null, format);
-
-            log.debug("Parsed {} content into model with {} statements", format, model.size());
-            return model;
-
-        } catch (RiotException e) {
-            log.error("Failed to parse {} content - invalid syntax", format, e);
-            throw new ValidationException("Invalid " + format + " syntax: " + e.getMessage(), e);
-        } catch (Exception e) {
-            log.error("Failed to parse {} content", format, e);
-            throw new ValidationException("Failed to parse " + format + " content: " + e.getMessage(), e);
         }
     }
 
