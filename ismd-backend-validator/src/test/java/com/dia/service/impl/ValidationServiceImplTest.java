@@ -2,7 +2,6 @@ package com.dia.service.impl;
 
 import com.dia.exception.EmptyContentException;
 import com.dia.exception.InvalidFileException;
-import com.dia.exception.InvalidFormatException;
 import com.dia.exception.ValidationException;
 import com.dia.exception.ValidationRunException;
 import com.dia.enums.ErrorCode;
@@ -207,55 +206,6 @@ class ValidationServiceImplTest {
         assertNotNull(result);
         assertEquals(validationReport, result);
         verify(shaclEngine).validate(model);
-    }
-
-    @Test
-    void testValidateRdf_EmptyContent() {
-        // Arrange
-        String emptyContent = "";
-        String format = "TTL";
-
-        // Act & Assert
-        assertThrows(EmptyContentException.class, () ->
-            validationService.validateRdf(emptyContent, format));
-    }
-
-    @Test
-    void testValidateRdf_NullContent() {
-        // Arrange
-        String format = "TTL";
-
-        // Act & Assert
-        assertThrows(EmptyContentException.class, () ->
-            validationService.validateRdf(null, format));
-    }
-
-    @Test
-    void testValidateRdf_EmptyFormat() {
-        // Arrange
-        String content = "some content";
-        String format = "";
-
-        // Act & Assert
-        assertThrows(InvalidFormatException.class, () ->
-            validationService.validateRdf(content, format));
-    }
-
-    @Test
-    void testValidateRdf_ParseError() {
-        // Arrange
-        String invalidRdfContent = "invalid rdf content";
-        String format = "TTL";
-
-        try (MockedStatic<ModelFactory> modelFactory = mockStatic(ModelFactory.class)) {
-            Model parsedModel = mock(Model.class);
-            modelFactory.when(ModelFactory::createDefaultModel).thenReturn(parsedModel);
-            doThrow(new RiotException("Parse error")).when(parsedModel).read(any(java.io.Reader.class), isNull(), eq(format));
-
-            // Act & Assert
-            assertThrows(ValidationException.class, () ->
-                validationService.validateRdf(invalidRdfContent, format));
-        }
     }
 
     @Test

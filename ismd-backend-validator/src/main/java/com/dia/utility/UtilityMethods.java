@@ -540,6 +540,8 @@ public class UtilityMethods {
     private static final byte[] IPV4_COMPATIBLE_PREFIX = new byte[12];
     /** 64:ff9b::/96, NAT64: an embedded IPv4 address may be internal. */
     private static final byte[] NAT64_PREFIX = {0, 0x64, (byte) 0xff, (byte) 0x9b, 0, 0, 0, 0, 0, 0, 0, 0};
+    /** Azure's platform endpoint (WireServer): in a public range, reachable from every Azure host. */
+    private static final byte[] AZURE_PLATFORM = {(byte) 168, 63, (byte) 129, 16};
 
     private static boolean hasPrefix(byte[] address, byte[] prefix) {
         for (int i = 0; i < prefix.length; i++) {
@@ -559,7 +561,8 @@ public class UtilityMethods {
         if (address instanceof Inet4Address) {
             int first = b[0] & 0xFF;
             int second = b[1] & 0xFF;
-            return first == 0 || first >= 240 || (first == 100 && second >= 64 && second <= 127);
+            return first == 0 || first >= 240 || (first == 100 && second >= 64 && second <= 127)
+                    || Arrays.equals(b, AZURE_PLATFORM);
         }
         if (address instanceof Inet6Address) {
             return (b[0] & 0xFE) == 0xFC || hasPrefix(b, IPV4_COMPATIBLE_PREFIX) || hasPrefix(b, NAT64_PREFIX);
