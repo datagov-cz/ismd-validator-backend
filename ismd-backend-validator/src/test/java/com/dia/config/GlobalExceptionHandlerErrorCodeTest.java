@@ -2,6 +2,7 @@ package com.dia.config;
 
 import com.dia.controller.dto.ApiResponseDto;
 import com.dia.enums.ErrorCode;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -11,6 +12,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.Method;
+import java.net.UnknownHostException;
 import java.util.Arrays;
 import java.util.stream.Stream;
 
@@ -60,6 +62,15 @@ class GlobalExceptionHandlerErrorCodeTest {
         assertThat(body.getErrorCode()).as("error code").isNotNull();
         assertThat(body.getMessage()).as("message").isNotBlank();
         assertThat(response.getStatusCode()).isEqualTo(body.getErrorCode().getStatus());
+    }
+
+    @Test
+    void ioFailureAnswersWithTheCodesMessageOnly() {
+        ResponseEntity<ApiResponseDto<Void>> response = handler.handleIOException(
+                new UnknownHostException("nkd-gateway: Name or service not known"));
+
+        assertThat(response.getBody().getErrorCode()).isEqualTo(ErrorCode.IO_ERROR);
+        assertThat(response.getBody().getMessage()).isEqualTo(ErrorCode.IO_ERROR.getDefaultMessage());
     }
 
     @ParameterizedTest
