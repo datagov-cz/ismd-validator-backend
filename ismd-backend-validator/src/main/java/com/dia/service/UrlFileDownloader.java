@@ -43,6 +43,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -64,6 +65,9 @@ public class UrlFileDownloader implements DisposableBean {
     private static final Set<String> ALLOWED_PROTOCOLS = Set.of("https");
     private static final int HTTPS_PORT = 443;
     private static final Timeout TIMEOUT = Timeout.ofSeconds(30);
+    private static final String SOURCES_PROPERTY = "conversion.url.allowed-sources";
+    /** A host as listed after IDN conversion: a DNS name, an IPv4 address or a bracketed IPv6 address. */
+    private static final Pattern LISTED_HOST = Pattern.compile("[a-z0-9]([a-z0-9.-]*[a-z0-9])?|\\[[0-9a-f:.]+]");
 
     private final DataSize maxSize;
     private final int allowedPort;
@@ -84,6 +88,11 @@ public class UrlFileDownloader implements DisposableBean {
                 .filter(source -> !source.isBlank())
                 .map(source -> normalizeSource(source.trim()))
                 .collect(Collectors.toCollection(TreeSet::new));
+        if (this.allowedSources.isEmpty()) {
+            log.info("Conversion from URL is disabled: {} is empty", SOURCES_PROPERTY);
+        } else {
+            log.info("Conversion from URL allowed for: {}", this.allowedSources);
+        }
         this.allowedPort = allowedPort;
         this.client = HttpClients.custom()
                 .setConnectionManager(PoolingHttpClientConnectionManagerBuilder.create()
@@ -103,6 +112,7 @@ public class UrlFileDownloader implements DisposableBean {
     }
 
     public MultipartFile download(String fileUrl) {
+        // Checked first on purpose: while the feature is off, every URL gets the same answer, valid or not.
         if (allowedSources.isEmpty()) {
             throw new UrlDownloadException(DISABLED);
         }
@@ -144,16 +154,51 @@ public class UrlFileDownloader implements DisposableBean {
             return false;
         }
         String host = normalizeHost(authority.getHostName());
+        // The path is compared decoded, so a listed path may be written in Czech; this also lets an encoded twin
+        // such as /a%2Fb match a listed /a/b. Harmless: the request still goes only to the listed host.
         return allowedSources.contains(host) || allowedSources.contains(host + path);
     }
 
-    private static String normalizeSource(String source) {
+    /**
+     * Normalizes one entry of {@code conversion.url.allowed-sources}: {@code host} allows any path on the host,
+     * {@code host/exact/path} only that path (with any query). Anything else fails startup, since an entry that can
+     * never match would otherwise disable a source without a word.
+     */
+    static String normalizeSource(String source) {
+        if (source.contains("://")) {
+            throw invalidSource(source, "omit the scheme, only https is ever used");
+        }
         int slash = source.indexOf('/');
-        return slash < 0 ? normalizeHost(source) : normalizeHost(source.substring(0, slash)) + source.substring(slash);
+        String host;
+        try {
+            host = normalizeHost(slash < 0 ? source : source.substring(0, slash));
+        } catch (IllegalArgumentException e) {
+            throw invalidSource(source, "the host is not a valid domain name");
+        }
+        if (!LISTED_HOST.matcher(host).matches()) {
+            throw invalidSource(source, "give only a host name, without a port, user, spaces or commas");
+        }
+        if (slash < 0) {
+            return host;
+        }
+        String path = source.substring(slash);
+        if (path.endsWith("/")) {
+            throw invalidSource(source, "a path must not end with '/'; to allow the whole host, list the host alone");
+        }
+        if (path.chars().anyMatch(c -> c == '?' || c == '#' || c == '%' || Character.isWhitespace(c))) {
+            throw invalidSource(source, "give the path decoded, without query, fragment or spaces");
+        }
+        return host + path;
     }
 
+    private static IllegalArgumentException invalidSource(String source, String reason) {
+        return new IllegalArgumentException("Invalid entry '" + source + "' in " + SOURCES_PROPERTY + ": " + reason);
+    }
+
+    /** IDN to ASCII, lower case, and without the trailing dot of a fully qualified name. */
     private static String normalizeHost(String host) {
-        return IDN.toASCII(host).toLowerCase(Locale.ROOT);
+        String ascii = IDN.toASCII(host).toLowerCase(Locale.ROOT);
+        return ascii.endsWith(".") ? ascii.substring(0, ascii.length() - 1) : ascii;
     }
 
     private MultipartFile toFile(ClassicHttpResponse response, URL url) throws IOException {

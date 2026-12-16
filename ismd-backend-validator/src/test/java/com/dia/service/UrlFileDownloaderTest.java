@@ -213,6 +213,46 @@ class UrlFileDownloaderTest {
         assertEquals(UrlFileDownloader.DISABLED, fail(downloader, "https://data.gov.cz/a.ttl"));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"not a url", "http://data.gov.cz/a.ttl", "https://data.gov.cz:8443/a.ttl"})
+    void emptyList_answersDisabledBeforeCheckingTheUrl(String url) {
+        UrlFileDownloader downloader = new UrlFileDownloader(
+                MAX, Set.of(), address -> false, 443, trustingTestCert);
+
+        assertEquals(UrlFileDownloader.DISABLED, fail(downloader, url));
+    }
+
+    /** An entry that could never match fails startup instead of silently disabling the source. */
+    @ParameterizedTest
+    @ValueSource(strings = {"https://data.gov.cz", "data.gov.cz:443", "data.gov.cz/", "data.gov.cz/sparql/",
+            "user@data.gov.cz", "a.cz,b.cz", "data gov.cz", "data.gov.cz/a?b=c", "data.gov.cz/a#b",
+            "data.gov.cz/a%20b", "data.gov.cz/a b", "/sparql", "-data.gov.cz"})
+    void malformedEntry_failsConstruction(String entry) {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> new UrlFileDownloader(
+                MAX, Set.of(entry), address -> false, 443, trustingTestCert));
+
+        assertEquals(true, e.getMessage().contains("'" + entry + "'"), e.getMessage());
+        assertEquals(true, e.getMessage().contains("conversion.url.allowed-sources"), e.getMessage());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"data.gov.cz", "Data.Gov.CZ", "data.gov.cz.", "slovník.gov.cz/sparql",
+            "data.gov.cz/datový/slovník.ttl", "127.0.0.1", "[2001:db8::1]"})
+    void wellFormedEntry_accepted(String entry) {
+        UrlFileDownloader.normalizeSource(entry);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"data.gov.cz", "data.gov.cz."})
+    void trailingDot_matchesEitherWay(String listed) {
+        for (String url : Set.of("https://data.gov.cz/a.ttl", "https://data.gov.cz./a.ttl")) {
+            UrlFileDownloader downloader = new UrlFileDownloader(
+                    MAX, Set.of(listed), address -> true, 443, trustingTestCert);
+
+            assertEquals(UrlFileDownloader.UNREACHABLE, fail(downloader, url), url);
+        }
+    }
+
     @Test
     void hostMatch_ignoresCaseAndSpaces() throws Exception {
         int port = https.getAddress().getPort();
