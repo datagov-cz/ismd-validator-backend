@@ -112,7 +112,7 @@ final class ConversionInput {
 
     private static FileFormat checkForTurtle(MultipartFile file) {
         String contentType = file.getContentType();
-        if (contentType != null && contentType.equals("text/turtle")) {
+        if (contentType != null && contentType.split(";", 2)[0].trim().equalsIgnoreCase("text/turtle")) {
             return TURTLE;
         }
         String fileName = file.getOriginalFilename();
