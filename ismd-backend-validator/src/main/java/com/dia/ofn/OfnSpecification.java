@@ -2,10 +2,10 @@ package com.dia.ofn;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.networknt.schema.JsonSchema;
-import com.networknt.schema.JsonSchemaFactory;
-import com.networknt.schema.SchemaValidatorsConfig;
-import com.networknt.schema.SpecVersion;
+import com.networknt.schema.Schema;
+import com.networknt.schema.SchemaRegistry;
+import com.networknt.schema.SchemaRegistryConfig;
+import com.networknt.schema.SpecificationVersion;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -34,9 +34,9 @@ public final class OfnSpecification {
     private final JsonNode contextDocument;
     private final OfnContextIndex contextIndex;
     private final JsonNode schemaDocument;
-    private final JsonSchema schema;
-    private final JsonSchema conceptSchema;
-    private final Map<String, JsonSchema> conceptSchemasByType;
+    private final Schema schema;
+    private final Schema conceptSchema;
+    private final Map<String, Schema> conceptSchemasByType;
     private final String contextUrl;
 
     public OfnSpecification(JsonNode contextDocument, JsonNode schemaDocument) {
@@ -44,15 +44,16 @@ public final class OfnSpecification {
         this.contextIndex = new OfnContextIndex(contextDocument);
         this.schemaDocument = schemaDocument;
 
-        JsonSchemaFactory factory = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012);
-        SchemaValidatorsConfig config = SchemaValidatorsConfig.builder().formatAssertionsEnabled(true).build();
-        this.schema = factory.getSchema(schemaDocument, config);
+        SchemaRegistryConfig config = SchemaRegistryConfig.builder().formatAssertionsEnabled(true).build();
+        SchemaRegistry registry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
+                builder -> builder.schemaRegistryConfig(config));
+        this.schema = registry.getSchema(schemaDocument);
 
-        this.conceptSchema = factory.getSchema(
-                schemaDocument.path("properties").path(CONCEPTS_KEY).path("items"), config);
-        Map<String, JsonSchema> variants = new LinkedHashMap<>();
+        this.conceptSchema = registry.getSchema(
+                schemaDocument.path("properties").path(CONCEPTS_KEY).path("items"));
+        Map<String, Schema> variants = new LinkedHashMap<>();
         for (JsonNode variant : conceptVariants()) {
-            variants.put(variant.path("title").asText(), factory.getSchema(variant, config));
+            variants.put(variant.path("title").asText(), registry.getSchema(variant));
         }
         this.conceptSchemasByType = Collections.unmodifiableMap(variants);
         this.contextUrl = readContextUrl(schemaDocument);
@@ -89,12 +90,12 @@ public final class OfnSpecification {
     }
 
     /** The whole-document schema. */
-    public JsonSchema schema() {
+    public Schema schema() {
         return schema;
     }
 
     /** The schema of one item of {@code pojmy} (any concept variant). */
-    public JsonSchema conceptSchema() {
+    public Schema conceptSchema() {
         return conceptSchema;
     }
 
@@ -103,7 +104,7 @@ public final class OfnSpecification {
      * The schema's {@code anyOf} is open (every concept passes as "Pojem"); its intent is that a
      * concept of each type satisfies that type's variant.
      */
-    public Map<String, JsonSchema> conceptSchemasByType() {
+    public Map<String, Schema> conceptSchemasByType() {
         return conceptSchemasByType;
     }
 

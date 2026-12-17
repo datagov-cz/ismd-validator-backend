@@ -7,8 +7,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.networknt.schema.JsonSchema;
-import com.networknt.schema.ValidationMessage;
+import com.networknt.schema.Schema;
+import com.networknt.schema.Error;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -282,9 +282,9 @@ public class OfnConformanceGate {
 
     /** Schema errors of a concept: against the variant of each of its types, or any variant if none match. */
     private List<String> schemaErrors(ObjectNode concept) {
-        List<JsonSchema> variants = new ArrayList<>();
+        List<Schema> variants = new ArrayList<>();
         for (JsonNode type : asList(concept.path(typeKey))) {
-            JsonSchema variant = specification.conceptSchemasByType().get(type.asText());
+            Schema variant = specification.conceptSchemasByType().get(type.asText());
             if (variant != null) {
                 variants.add(variant);
             }
@@ -293,8 +293,8 @@ public class OfnConformanceGate {
             variants.add(specification.conceptSchema());
         }
         Set<String> errors = new TreeSet<>();
-        for (JsonSchema variant : variants) {
-            variant.validate(concept).stream().map(ValidationMessage::getMessage).forEach(errors::add);
+        for (Schema variant : variants) {
+            variant.validate(concept).stream().map(Error::getMessage).forEach(errors::add);
         }
         return List.copyOf(errors);
     }
@@ -393,7 +393,7 @@ public class OfnConformanceGate {
         ObjectNode vocabularyOnly = document.deepCopy();
         vocabularyOnly.set(OfnSpecification.CONCEPTS_KEY, JsonNodeFactory.instance.arrayNode());
         specification.schema().validate(vocabularyOnly).stream()
-                .map(ValidationMessage::getMessage)
+                .map(Error::getMessage)
                 .sorted()
                 .forEach(message -> issues.add(
                         new ConformanceIssue(Kind.VOCABULARY_INVALID, null, "", message)));
