@@ -57,7 +57,7 @@ class DataTypeConverterUnitTest {
 
     @Test
     void testAddTypedProperty_withValidValue_shouldAddProperty() {
-        when(model.createTypedLiteral(123, XSDDatatype.XSDinteger)).thenReturn(literal);
+        when(model.createTypedLiteral("123", XSDDatatype.XSDinteger)).thenReturn(literal);
         when(literal.getDatatypeURI()).thenReturn("http://www.w3.org/2001/XMLSchema#integer");
 
         DataTypeConverter.addTypedProperty(subject, property, "123", null, model);
@@ -105,22 +105,22 @@ class DataTypeConverterUnitTest {
 
     @Test
     void testCreateTypedLiteral_withInteger_shouldReturnIntegerLiteral() {
-        when(model.createTypedLiteral(123, XSDDatatype.XSDinteger)).thenReturn(literal);
+        when(model.createTypedLiteral("123", XSDDatatype.XSDinteger)).thenReturn(literal);
 
         Literal result = DataTypeConverter.createTypedLiteral("123", model, null, "testProperty");
 
         assertEquals(literal, result);
-        verify(model).createTypedLiteral(123, XSDDatatype.XSDinteger);
+        verify(model).createTypedLiteral("123", XSDDatatype.XSDinteger);
     }
 
     @Test
     void testCreateTypedLiteral_withNegativeInteger_shouldReturnIntegerLiteral() {
-        when(model.createTypedLiteral(-456, XSDDatatype.XSDinteger)).thenReturn(literal);
+        when(model.createTypedLiteral("-456", XSDDatatype.XSDinteger)).thenReturn(literal);
 
         Literal result = DataTypeConverter.createTypedLiteral("-456", model, null, "testProperty");
 
         assertEquals(literal, result);
-        verify(model).createTypedLiteral(-456, XSDDatatype.XSDinteger);
+        verify(model).createTypedLiteral("-456", XSDDatatype.XSDinteger);
     }
 
     @Test
@@ -308,61 +308,28 @@ class DataTypeConverterUnitTest {
         assertFalse(DataTypeConverter.isDateTime("14:30:00"));
     }
 
-    // Property name inference tests
-    @Test
-    void testInferTypeFromPropertyName_withDateProperties() {
-        // Test through createTypedLiteral
-        when(model.createTypedLiteral("somevalue", XSDDatatype.XSDdate)).thenReturn(literal);
+    // The property name never decides the datatype: by the time a name could be consulted the
+    // value has already failed the boolean/number/date/URI checks, so any name-based type would
+    // mislabel it (e.g. "popis" free text turned into xsd:boolean false).
+    @ParameterizedTest
+    @ValueSource(strings = {"datumNarozeni", "birthDate", "casOdchodu", "departureTime", "timestamp",
+            "webUrl", "odkaz", "isActive", "hasChildren", "popis", "flagEnabled", "count", "quantity"})
+    void testPropertyNameDoesNotOverrideValueDetection(String propertyName) {
+        when(model.createTypedLiteral("somevalue", XSDDatatype.XSDstring)).thenReturn(literal);
 
-        DataTypeConverter.createTypedLiteral("somevalue", model, null, "datumNarozeni");
-        DataTypeConverter.createTypedLiteral("somevalue", model, null, "birthDate");
+        Literal result = DataTypeConverter.createTypedLiteral("somevalue", model, null, propertyName);
 
-        verify(model, times(2)).createTypedLiteral("somevalue", XSDDatatype.XSDdate);
+        assertEquals(literal, result);
+        verify(model).createTypedLiteral("somevalue", XSDDatatype.XSDstring);
     }
 
     @Test
-    void testInferTypeFromPropertyName_withTimeProperties() {
-        when(model.createTypedLiteral("somevalue", XSDDatatype.XSDtime)).thenReturn(literal);
+    void testIntegerValueOnCountPropertyIsInteger() {
+        when(model.createTypedLiteral("123", XSDDatatype.XSDinteger)).thenReturn(literal);
 
-        DataTypeConverter.createTypedLiteral("somevalue", model, null, "casOdchodu");
-        DataTypeConverter.createTypedLiteral("somevalue", model, null, "departureTime");
+        DataTypeConverter.createTypedLiteral("123", model, null, "count");
 
-        verify(model, times(2)).createTypedLiteral("somevalue", XSDDatatype.XSDtime);
-    }
-
-    @Test
-    void testInferTypeFromPropertyName_withUriProperties() {
-        when(model.createTypedLiteral("somevalue", XSDDatatype.XSDanyURI)).thenReturn(literal);
-
-        DataTypeConverter.createTypedLiteral("somevalue", model, null, "webUrl");
-        DataTypeConverter.createTypedLiteral("somevalue", model, null, "uri");
-        DataTypeConverter.createTypedLiteral("somevalue", model, null, "odkaz");
-        DataTypeConverter.createTypedLiteral("somevalue", model, null, "link");
-
-        verify(model, times(4)).createTypedLiteral("somevalue", XSDDatatype.XSDanyURI);
-    }
-
-    @Test
-    void testInferTypeFromPropertyName_withBooleanProperties() {
-        when(model.createTypedLiteral(false)).thenReturn(literal);
-
-        DataTypeConverter.createTypedLiteral("somevalue", model, null, "isActive");
-        DataTypeConverter.createTypedLiteral("somevalue", model, null, "hasChildren");
-        DataTypeConverter.createTypedLiteral("somevalue", model, null, "flagEnabled");
-        DataTypeConverter.createTypedLiteral("somevalue", model, null, "indicator");
-
-        verify(model, times(4)).createTypedLiteral(false);
-    }
-
-    @Test
-    void testInferTypeFromPropertyName_withIntegerProperties() {
-        when(model.createTypedLiteral("somevalue", XSDDatatype.XSDinteger)).thenReturn(literal);
-
-        DataTypeConverter.createTypedLiteral(String.valueOf(123), model, null, "count");
-        DataTypeConverter.createTypedLiteral(String.valueOf(123), model, null, "number");
-        DataTypeConverter.createTypedLiteral(String.valueOf(123), model, null, "quantity");
-
-        verify(model, times(3)).createTypedLiteral(123, XSDDatatype.XSDinteger);
+        verify(model).createTypedLiteral("123", XSDDatatype.XSDinteger);
     }
 
     @Test

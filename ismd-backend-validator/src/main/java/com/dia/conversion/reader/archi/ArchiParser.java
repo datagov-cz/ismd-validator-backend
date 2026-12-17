@@ -564,9 +564,6 @@ public class ArchiParser {
             }
         }
 
-        relationshipData.setDescription(properties.get(POPIS));
-        relationshipData.setDefinition(properties.get(DEFINICE));
-        relationshipData.setIdentifier(properties.get(IDENTIFIKATOR));
         relationshipData.setSource(properties.get(ZDROJ));
         relationshipData.setRelatedSource(properties.get(SOUVISEJICI_ZDROJ));
         relationshipData.setAlternativeName(properties.get(ALTERNATIVNI_NAZEV));

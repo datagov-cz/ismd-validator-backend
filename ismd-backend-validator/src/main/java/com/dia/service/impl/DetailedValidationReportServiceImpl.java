@@ -142,6 +142,8 @@ public class DetailedValidationReportServiceImpl implements DetailedValidationRe
         } catch (IOException e) {
             log.error("Failed to read TTL file for detailed report generation: {}", ttlFile.getOriginalFilename(), e);
             throw new ValidationException("Failed to read TTL file: " + e.getMessage(), e);
+        } catch (ValidationException e) {
+            throw e; // already describes the failure; wrapping again would repeat the prefix
         } catch (Exception e) {
             log.error("Failed to generate detailed report from TTL file: {}", ttlFile.getOriginalFilename(), e);
             throw new ValidationException("Failed to generate detailed report from TTL file: " + e.getMessage(), e);
@@ -155,6 +157,8 @@ public class DetailedValidationReportServiceImpl implements DetailedValidationRe
             Model ontologyModel = parseTtlToModel(ttlContent);
             return generateDetailedReport(report, ontologyModel);
 
+        } catch (ValidationException e) {
+            throw e; // already describes the failure; wrapping again would repeat the prefix
         } catch (Exception e) {
             log.error("Failed to generate detailed report from TTL content", e);
             throw new ValidationException("Failed to generate detailed report from TTL content: " + e.getMessage(), e);

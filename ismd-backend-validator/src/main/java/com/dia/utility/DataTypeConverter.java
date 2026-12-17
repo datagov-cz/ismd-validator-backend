@@ -85,7 +85,8 @@ public class DataTypeConverter {
                             "yes".equalsIgnoreCase(value);
                     yield model.createTypedLiteral(boolValue);
                 }
-                case "xsd:integer" -> model.createTypedLiteral(Integer.parseInt(value), XSDDatatype.XSDinteger);
+                // lexical form: xsd:integer is unbounded, so values past the int range stay integers
+                case "xsd:integer" -> model.createTypedLiteral(value, XSDDatatype.XSDinteger);
                 case "xsd:double" -> model.createTypedLiteral(Double.parseDouble(value), XSDDatatype.XSDdouble);
                 case "xsd:date" -> model.createTypedLiteral(value, XSDDatatype.XSDdate);
                 case "xsd:time" -> model.createTypedLiteral(value, XSDDatatype.XSDtime);
@@ -173,58 +174,11 @@ public class DataTypeConverter {
             return new DetectionResult("xsd:double", "Detected as double");
         }
 
-        String inferredType = inferTypeFromPropertyName(propertyName);
-        if (inferredType != null) {
-            return new DetectionResult(inferredType, "Inferred from property name");
-        }
-
         if (shouldUseRdfLangString(propertyName)) {
             return new DetectionResult("rdf:langString", "Detected as rdf:langString");
         }
 
         return new DetectionResult("xsd:string", "Default to string");
-    }
-
-    private static String inferTypeFromPropertyName(String propertyName) {
-        if (propertyName == null) {
-            return null;
-        }
-
-        String lowerName = propertyName.toLowerCase();
-
-        if (lowerName.contains("datum") && lowerName.contains("čas")) {
-            return "xsd:dateTimeStamp";
-        }
-
-        if (lowerName.contains("datum") || lowerName.contains("date")) {
-            return "xsd:date";
-        }
-
-        if (lowerName.contains("cas") || lowerName.contains("time")) {
-            return "xsd:time";
-        }
-
-        if (lowerName.contains("okamžik") || lowerName.contains("timestamp")) {
-            return "xsd:dateTimeStamp";
-        }
-
-        if (lowerName.contains("url") || lowerName.contains("uri") ||
-                lowerName.contains("odkaz") || lowerName.contains("link")) {
-            return "xsd:anyURI";
-        }
-
-        if (lowerName.contains("boolean") || lowerName.contains("flag") ||
-                lowerName.contains("indicator") || lowerName.contains("is") ||
-                lowerName.contains("has")) {
-            return "xsd:boolean";
-        }
-
-        if (lowerName.contains("count") || lowerName.contains("number") ||
-                lowerName.contains("integer") || lowerName.contains("quantity")) {
-            return "xsd:integer";
-        }
-
-        return null;
     }
 
     public static boolean isBooleanValue(String value) {

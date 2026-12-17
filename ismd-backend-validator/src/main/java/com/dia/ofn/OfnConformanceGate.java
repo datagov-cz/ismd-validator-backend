@@ -86,7 +86,9 @@ public class OfnConformanceGate {
                 continue; // @context is set by the builder; iri and typ are checked by the schema
             }
             Optional<Term> term = OfnContextIndex.resolve(nodeScopes, key);
-            if (term.isEmpty()) {
+            // A type term ("Koncept", "Třída", ...) names a class, not a property: used as a key it would
+            // open its type-scoped context and smuggle non-OFN triples into the output.
+            if (term.isEmpty() || !term.get().isNotTypeTerm()) {
                 drop(node, key, keyLocation, conceptIri, issues);
                 continue;
             }

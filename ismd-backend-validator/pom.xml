@@ -22,7 +22,10 @@
         <!-- Version from Git tag, overridden at build time (this default is not used) -->
         <revision>1.0.0</revision>
         <jacoco.version>0.8.16</jacoco.version>
-        <jacoco.line.minimum>0.00</jacoco.line.minimum>
+        <!-- Coverage floor enforced by `mvn verify` (measured 2026-12-17: line 95.6 %, branch 94.7 %).
+             CI uses these unless a workflow passes an explicit override. -->
+        <jacoco.line.minimum>0.95</jacoco.line.minimum>
+        <jacoco.branch.minimum>0.94</jacoco.branch.minimum>
         <!-- Same test class order on macOS and CI (the default follows the filesystem).
              Override with -Dsurefire.runOrder=random to look for state leaking between classes. -->
         <surefire.runOrder>alphabetical</surefire.runOrder>
@@ -204,6 +207,11 @@
                                             <counter>LINE</counter>
                                             <value>COVEREDRATIO</value>
                                             <minimum>${jacoco.line.minimum}</minimum>
+                                        </limit>
+                                        <limit>
+                                            <counter>BRANCH</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>${jacoco.branch.minimum}</minimum>
                                         </limit>
                                     </limits>
                                 </rule>
