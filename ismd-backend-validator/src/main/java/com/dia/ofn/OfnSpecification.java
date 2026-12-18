@@ -2,6 +2,7 @@ package com.dia.ofn;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.BooleanNode;
 import com.networknt.schema.Schema;
 import com.networknt.schema.SchemaRegistry;
 import com.networknt.schema.SchemaRegistryConfig;
@@ -49,8 +50,10 @@ public final class OfnSpecification {
                 builder -> builder.schemaRegistryConfig(config));
         this.schema = registry.getSchema(schemaDocument);
 
-        this.conceptSchema = registry.getSchema(
-                schemaDocument.path("properties").path(CONCEPTS_KEY).path("items"));
+        // A schema without pojmy.items constrains no concept: use the "true" schema (json-schema-validator
+        // 2.x rejects a missing node outright, where 1.x treated it as an empty schema).
+        JsonNode conceptItems = schemaDocument.path("properties").path(CONCEPTS_KEY).path("items");
+        this.conceptSchema = registry.getSchema(conceptItems.isMissingNode() ? BooleanNode.TRUE : conceptItems);
         Map<String, Schema> variants = new LinkedHashMap<>();
         for (JsonNode variant : conceptVariants()) {
             variants.put(variant.path("title").asText(), registry.getSchema(variant));
