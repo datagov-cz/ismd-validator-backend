@@ -10,6 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
+import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
 import javax.xml.parsers.DocumentBuilder;
@@ -301,13 +302,15 @@ public class EnterpriseArchitectReader {
         }
     }
 
+    /** The id of the nearest enclosing uml:Package, or null when the element is not inside one. */
     private String getElementPackageId(Element element) {
-        Element parent = (Element) element.getParentNode();
-        while (parent != null) {
-            if (UML_PACKAGE.equals(parent.getAttribute(XMI_TYPE))) {
-                return parent.getAttribute(XMI_ID);
+        // Walk Nodes, not Elements: above the root element sits the Document, which is not an Element.
+        Node parent = element.getParentNode();
+        while (parent instanceof Element parentElement) {
+            if (UML_PACKAGE.equals(parentElement.getAttribute(XMI_TYPE))) {
+                return parentElement.getAttribute(XMI_ID);
             }
-            parent = (Element) parent.getParentNode();
+            parent = parentElement.getParentNode();
         }
         return null;
     }
@@ -679,6 +682,16 @@ public class EnterpriseArchitectReader {
         return hierarchy.getSubClass().equals(childName) && hierarchy.getSuperClass().equals(parentName);
     }
 
+    /**
+     * The element's stereotype, the same way class/property extraction resolves it: from the EA
+     * extension element first, then from a namespace-prefixed stereotype (e.g. Slovniky:typVlastnosti).
+     */
+    private String resolveStereotype(XmiIndex index, String elementId) {
+        Element extensionElement = findExtensionElement(index, elementId);
+        String stereotype = extensionElement != null ? getStereotype(extensionElement) : null;
+        return stereotype != null ? stereotype : getNamespacePrefixedStereotype(index, elementId);
+    }
+
     private boolean isPropertyHierarchy(HierarchyData hierarchy, XmiIndex index) {
         // Check if the subClass element is a property by looking for its stereotype
         for (Element element : index.packagedElements) {
@@ -686,10 +699,8 @@ public class EnterpriseArchitectReader {
 
             if (hierarchy.getSubClass().equals(name)) {
                 String elementId = element.getAttribute(XMI_ID);
-                Element extensionElement = findExtensionElement(index, elementId);
-
-                if (extensionElement != null) {
-                    String stereotype = getStereotype(extensionElement);
+                String stereotype = resolveStereotype(index, elementId);
+                if (stereotype != null) {
                     return STEREOTYPE_TYP_VLASTNOSTI.equals(stereotype);
                 }
             }
@@ -1037,10 +1048,18 @@ public class EnterpriseArchitectReader {
                 String tagName = element.getTagName();
                 String localName = element.getLocalName();
 
-                elementsById.putIfAbsent(element.getAttribute(XMI_ID), element);
+                // getAttribute returns "" for a missing attribute; don't index those, or a reference
+                // without an id (e.g. <source/> lacking xmi:idref) would resolve to the root element.
+                String xmiId = element.getAttribute(XMI_ID);
+                if (!xmiId.isEmpty()) {
+                    elementsById.putIfAbsent(xmiId, element);
+                }
 
                 if ("element".equals(tagName)) {
-                    extensionsByIdRef.putIfAbsent(element.getAttribute(XMI_IDREF), element);
+                    String idRef = element.getAttribute(XMI_IDREF);
+                    if (!idRef.isEmpty()) {
+                        extensionsByIdRef.putIfAbsent(idRef, element);
+                    }
                 } else if (PACKAGED_ELEMENT.equals(tagName)) {
                     packagedElements.add(element);
                 } else if ("connector".equals(tagName)) {

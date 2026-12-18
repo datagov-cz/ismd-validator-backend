@@ -364,11 +364,10 @@ public class ExcelReader {
     }
 
     private void setupRelationshipsMappings() {
+        // Domain (column 0), name (1) and range (2) are read by position in RelationshipSheetProcessor.
         ColumnMapping<RelationshipData> relationMapping = ColumnMapping.<RelationshipData>builder()
-                .withColumn(SUBJEKTY_OBJEKTY_PRAVA, RelationshipData::setDomain)
                 .withColumn(NAZEV, RelationshipData::setName)
                 .withColumn(ALT_NAZEV, RelationshipData::setAlternativeName)
-                .withColumn(SUBJEKTY_OBJEKTY_PRAVA, RelationshipData::setRange)
                 .withColumn(POPIS, RelationshipData::setDescription)
                 .withColumn(DEFINICE, RelationshipData::setDefinition)
                 .withColumn(ZDROJ, RelationshipData::setSource)

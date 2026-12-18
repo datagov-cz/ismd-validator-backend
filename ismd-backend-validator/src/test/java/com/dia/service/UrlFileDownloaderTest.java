@@ -26,6 +26,7 @@ import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.KeyStore;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -41,6 +42,8 @@ class UrlFileDownloaderTest {
     private static final char[] PASSWORD = "changeit".toCharArray();
     private static final DataSize MAX = DataSize.ofBytes(64);
     private static final byte[] TTL = "@prefix ex: <https://example.org/> .\n".getBytes(StandardCharsets.UTF_8);
+
+    private static final Set<String> LOCAL_HOSTS = Set.of("localhost", "127.0.0.1");
 
     private static HttpsServer https;
     private static SSLContext trustingTestCert;
@@ -107,7 +110,7 @@ class UrlFileDownloaderTest {
     }
 
     private static UrlFileDownloader allowingLoopback(int port, SSLContext sslContext) {
-        return new UrlFileDownloader(MAX, address -> false, port, sslContext);
+        return new UrlFileDownloader(MAX, LOCAL_HOSTS, address -> false, port, sslContext);
     }
 
     private static String fail(UrlFileDownloader downloader, String url) {
@@ -126,7 +129,7 @@ class UrlFileDownloaderTest {
             listener.bind(new InetSocketAddress(0));
             listener.setSoTimeout(300);
             UrlFileDownloader downloader = new UrlFileDownloader(
-                    MAX, UtilityMethods::isNonPublicAddress, listener.getLocalPort(), trustingTestCert);
+                    MAX, Set.of(host), UtilityMethods::isNonPublicAddress, listener.getLocalPort(), trustingTestCert);
 
             String message = fail(downloader, "https://" + host + ":" + listener.getLocalPort() + "/slovnik.ttl");
 
@@ -146,7 +149,7 @@ class UrlFileDownloaderTest {
     @Test
     void nonStandardPort_rejectedBeforeAnyLookup() {
         UrlFileDownloader downloader = new UrlFileDownloader(
-                MAX, UtilityMethods::isNonPublicAddress, 443, trustingTestCert);
+                MAX, Set.of("example.org"), UtilityMethods::isNonPublicAddress, 443, trustingTestCert);
 
         assertEquals("Soubor lze stáhnout jen přes HTTPS na standardním portu 443.",
                 fail(downloader, "https://example.org:8443/slovnik.ttl"));
@@ -157,6 +160,135 @@ class UrlFileDownloaderTest {
         UrlFileDownloader downloader = allowingLoopback(80, trustingTestCert);
 
         assertThrows(IllegalArgumentException.class, () -> downloader.download("http://example.org/slovnik.ttl"));
+    }
+
+    // ── Allowed hosts ────────────────────────────────────────────────────
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://example.org/a.ttl", "https://data.gov.cz.example.org/a.ttl",
+            "https://sub.data.gov.cz/a.ttl", "https://data.gov.cz@example.org/a.ttl",
+            "https://example.org/data.gov.cz/a.ttl", "https://example.org?data.gov.cz/a.ttl",
+            "https://example.org#@data.gov.cz/a.ttl", "https://127.0.0.1/a.ttl"})
+    void hostNotOnList_rejectedBeforeAnyLookup(String url) {
+        AtomicInteger lookups = new AtomicInteger();
+        UrlFileDownloader downloader = new UrlFileDownloader(MAX, Set.of("data.gov.cz"), address -> {
+            lookups.incrementAndGet();
+            return true;
+        }, 443, trustingTestCert);
+
+        assertEquals("Z této adresy nelze soubor stáhnout. Povolené adresy: data.gov.cz.", fail(downloader, url));
+        assertEquals(0, lookups.get());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/", "", "/popisujeme", "/sparql/", "/sparql-auth", "/sparql/../popisujeme", "/SPARQL",
+            "/sparql%2F..%2Fpopisujeme", "//sparql", "/x?/sparql", "/x#/sparql", "/sparql;x"})
+    void pathNotOnList_rejectedBeforeAnyLookup(String path) {
+        AtomicInteger lookups = new AtomicInteger();
+        UrlFileDownloader downloader = new UrlFileDownloader(MAX, Set.of("slovník.invalid/sparql"), address -> {
+            lookups.incrementAndGet();
+            return true;
+        }, 443, trustingTestCert);
+
+        assertEquals("Z této adresy nelze soubor stáhnout. Povolené adresy: slovník.invalid/sparql.",
+                fail(downloader, "https://xn--slovnk-7va.invalid" + path));
+        assertEquals(0, lookups.get());
+    }
+
+    @Test
+    void pathOnList_downloadsWithAnyQuery() throws Exception {
+        int port = https.getAddress().getPort();
+        UrlFileDownloader downloader = new UrlFileDownloader(
+                MAX, Set.of("localhost/slovnik.ttl"), address -> false, port, trustingTestCert);
+
+        assertArrayEquals(TTL, downloader.download("https://localhost:" + port
+                + "/slovnik.ttl?query=DESCRIBE%20%3Chttps%3A%2F%2Fexample.org%2Fx%3E&output=text%2Fturtle").getBytes());
+    }
+
+    @Test
+    void emptyList_disablesDownloads() {
+        UrlFileDownloader downloader = new UrlFileDownloader(
+                MAX, Set.of(" "), address -> false, 443, trustingTestCert);
+
+        assertEquals(UrlFileDownloader.DISABLED, fail(downloader, "https://data.gov.cz/a.ttl"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"not a url", "http://data.gov.cz/a.ttl", "https://data.gov.cz:8443/a.ttl"})
+    void emptyList_answersDisabledBeforeCheckingTheUrl(String url) {
+        UrlFileDownloader downloader = new UrlFileDownloader(
+                MAX, Set.of(), address -> false, 443, trustingTestCert);
+
+        assertEquals(UrlFileDownloader.DISABLED, fail(downloader, url));
+    }
+
+    /** An entry that could never match fails startup instead of silently disabling the source. */
+    @ParameterizedTest
+    @ValueSource(strings = {"https://data.gov.cz", "data.gov.cz:443", "data.gov.cz/", "data.gov.cz/sparql/",
+            "user@data.gov.cz", "a.cz,b.cz", "data gov.cz", "data.gov.cz/a?b=c", "data.gov.cz/a#b",
+            "data.gov.cz/a%20b", "data.gov.cz/a b", "/sparql", "-data.gov.cz"})
+    void malformedEntry_failsConstruction(String entry) {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> new UrlFileDownloader(
+                MAX, Set.of(entry), address -> false, 443, trustingTestCert));
+
+        assertEquals(true, e.getMessage().contains("'" + entry + "'"), e.getMessage());
+        assertEquals(true, e.getMessage().contains("conversion.url.allowed-sources"), e.getMessage());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"data.gov.cz", "Data.Gov.CZ", "data.gov.cz.", "slovník.gov.cz/sparql",
+            "data.gov.cz/datový/slovník.ttl", "127.0.0.1", "[2001:db8::1]"})
+    void wellFormedEntry_accepted(String entry) {
+        UrlFileDownloader.normalizeSource(entry);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"data.gov.cz", "data.gov.cz."})
+    void trailingDot_matchesEitherWay(String listed) {
+        for (String url : Set.of("https://data.gov.cz/a.ttl", "https://data.gov.cz./a.ttl")) {
+            UrlFileDownloader downloader = new UrlFileDownloader(
+                    MAX, Set.of(listed), address -> true, 443, trustingTestCert);
+
+            assertEquals(UrlFileDownloader.UNREACHABLE, fail(downloader, url), url);
+        }
+    }
+
+    @Test
+    void hostMatch_ignoresCaseAndSpaces() throws Exception {
+        int port = https.getAddress().getPort();
+        UrlFileDownloader downloader = new UrlFileDownloader(
+                MAX, Set.of(" LocalHost "), address -> false, port, trustingTestCert);
+
+        assertArrayEquals(TTL, downloader.download("https://LOCALHOST:" + port + "/slovnik.ttl").getBytes());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://xn--slovnk-7va.invalid/a.ttl", "https://slovník.invalid/a.ttl",
+            "https://SLOVNÍK.invalid/datový/slovník.ttl"})
+    void czechHostOnList_matchesBothForms(String url) {
+        for (String listed : Set.of("slovník.invalid", "xn--slovnk-7va.invalid")) {
+            UrlFileDownloader downloader = new UrlFileDownloader(
+                    MAX, Set.of(listed), address -> true, 443, trustingTestCert);
+
+            assertEquals(UrlFileDownloader.UNREACHABLE, fail(downloader, url));
+        }
+    }
+
+    @Test
+    void czechHostOnList_shownReadablyInMessage() {
+        UrlFileDownloader downloader = new UrlFileDownloader(
+                MAX, Set.of("xn--slovnk-7va.invalid"), address -> true, 443, trustingTestCert);
+
+        assertEquals("Z této adresy nelze soubor stáhnout. Povolené adresy: slovník.invalid.",
+                fail(downloader, "https://example.org/a.ttl"));
+    }
+
+    @Test
+    void unicodeHost_connectsToItsAsciiForm() throws Exception {
+        int port = https.getAddress().getPort();
+
+        assertArrayEquals(TTL, allowingLoopback(port, trustingTestCert)
+                .download("https://\uFF4C\uFF4Fcalhost:" + port + "/slovnik.ttl").getBytes());
     }
 
     // ── One message for every target-dependent failure ───────────────────

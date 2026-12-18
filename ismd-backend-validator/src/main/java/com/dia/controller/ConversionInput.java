@@ -12,7 +12,6 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 import static com.dia.constants.FormatConstants.Converter.*;
 import static com.dia.enums.FileFormat.*;
@@ -112,12 +111,12 @@ final class ConversionInput {
 
     private static FileFormat checkForTurtle(MultipartFile file) {
         String contentType = file.getContentType();
-        if (contentType != null && contentType.equals("text/turtle")) {
+        if (contentType != null && contentType.split(";", 2)[0].trim().equalsIgnoreCase("text/turtle")) {
             return TURTLE;
         }
         String fileName = file.getOriginalFilename();
 
-        if (Objects.requireNonNull(fileName).endsWith(".ttl")) {
+        if (fileName != null && fileName.endsWith(".ttl")) {
             return TURTLE;
         }
 

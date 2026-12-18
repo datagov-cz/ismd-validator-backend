@@ -359,8 +359,8 @@ public class OfnDocumentBuilder {
             if (localPrefix == null || !iri.startsWith(localPrefix)) {
                 log.info("External concept (referenced only): {} -> {}", element, iri);
                 issues.add(new ConformanceIssue(Kind.EXTERNAL_CONCEPT, iri, location(iri),
-                        element + " má IRI mimo tento slovník (" + localPrefix + "…); je jen odkazován,"
-                                + " jeho údaje nejsou součástí výstupu"));
+                        element + " pochází z jiného slovníku (" + iri + "). Výstup obsahuje jen odkaz,"
+                                + " údaje pojmu v něm nejsou."));
                 return null;
             }
             String previous = owners.putIfAbsent(iri, element);

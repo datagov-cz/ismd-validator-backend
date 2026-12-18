@@ -11,10 +11,10 @@ on:
         type: boolean
         default: true
       coverage_minimum:
-        description: "JaCoCo line coverage minimum ratio (0.00-1.00)"
+        description: "Override of the JaCoCo line coverage minimum (0.00-1.00); empty uses the pom's floor"
         required: false
         type: string
-        default: "0.00"
+        default: ""
 
 jobs:
   test:
@@ -44,14 +44,18 @@ jobs:
           ENFORCE_COVERAGE: ${{ inputs.enforce_coverage }}
           COVERAGE_MINIMUM: ${{ inputs.coverage_minimum }}
         run: |
-          if ! [[ "$COVERAGE_MINIMUM" =~ ^(0(\.[0-9]+)?|1(\.0+)?)$ ]]; then
-            echo "::error::coverage_minimum must be a ratio between 0.00 and 1.00"
-            exit 1
+          COVERAGE_ARGS=()
+          if [ -n "$COVERAGE_MINIMUM" ]; then
+            if ! [[ "$COVERAGE_MINIMUM" =~ ^(0(\.[0-9]+)?|1(\.0+)?)$ ]]; then
+              echo "::error::coverage_minimum must be a ratio between 0.00 and 1.00"
+              exit 1
+            fi
+            COVERAGE_ARGS=("-Djacoco.line.minimum=$COVERAGE_MINIMUM")
           fi
           if [ "$ENFORCE_COVERAGE" = "true" ]; then
-            ./mvnw clean verify "-Djacoco.line.minimum=$COVERAGE_MINIMUM"
+            ./mvnw clean verify "${COVERAGE_ARGS[@]}"
           else
-            ./mvnw clean test jacoco:report "-Djacoco.line.minimum=$COVERAGE_MINIMUM"
+            ./mvnw clean test jacoco:report "${COVERAGE_ARGS[@]}"
           fi
 
       - name: Upload JaCoCo coverage report

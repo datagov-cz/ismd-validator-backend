@@ -258,7 +258,10 @@ class OfnDocumentBuilderTest {
                 .singleElement()
                 .satisfies(issue -> {
                     assertThat(issue.conceptIri()).isEqualTo("https://slovník.gov.cz/jiný/pojem/adresa");
-                    assertThat(issue.message()).contains("třída 'Adresa'");
+                    assertThat(issue.message())
+                            .contains("třída 'Adresa'")
+                            .contains("(https://slovník.gov.cz/jiný/pojem/adresa)")
+                            .doesNotContain(P);
                 });
     }
 
