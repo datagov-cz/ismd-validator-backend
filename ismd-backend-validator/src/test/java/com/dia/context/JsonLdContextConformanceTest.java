@@ -15,8 +15,8 @@ import com.dia.conversion.transformer.OFNDataTransformer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.networknt.schema.JsonSchema;
-import com.networknt.schema.ValidationMessage;
+import com.networknt.schema.Schema;
+import com.networknt.schema.Error;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -80,9 +80,9 @@ class JsonLdContextConformanceTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private OfnContextIndex context;
-    private JsonSchema schema;
+    private Schema schema;
     /** Concept variants of the schema (pojmy.items.anyOf), keyed by their title, e.g. "Třída". */
-    private Map<String, JsonSchema> conceptSchemasByType;
+    private Map<String, Schema> conceptSchemasByType;
     private final Map<String, JsonNode> outputs = new LinkedHashMap<>();
 
     @BeforeAll
@@ -113,13 +113,13 @@ class JsonLdContextConformanceTest {
     void output_isValidAgainstOfnJsonSchema(String fixture) {
         JsonNode output = outputs.get(fixture);
         List<String> errors = new ArrayList<>(
-                schema.validate(output).stream().map(ValidationMessage::getMessage).toList());
+                schema.validate(output).stream().map(Error::getMessage).toList());
 
         // The schema lists concept variants in an open anyOf, so any concept passes as a plain "Pojem".
         // Its intent is that a concept of each type satisfies that type's variant: check that too.
         for (JsonNode concept : output.path("pojmy")) {
             for (JsonNode type : concept.path("typ")) {
-                JsonSchema variant = conceptSchemasByType.get(type.asText());
+                Schema variant = conceptSchemasByType.get(type.asText());
                 if (variant == null) {
                     continue;
                 }
