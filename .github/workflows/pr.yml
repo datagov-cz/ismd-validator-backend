@@ -15,7 +15,8 @@ jobs:
   run-tests:
     uses: ./.github/workflows/reusable-test.yml
     with:
-      coverage_minimum: ${{ vars.JACOCO_LINE_MINIMUM != '' && vars.JACOCO_LINE_MINIMUM || '0.00' }}
+      # Empty unless the repo variable is set: the pom's coverage floor then applies.
+      coverage_minimum: ${{ vars.JACOCO_LINE_MINIMUM }}
     secrets: inherit
 
   # Uploads the resolved Maven tree, transitive dependencies included, for the PR's head commit.

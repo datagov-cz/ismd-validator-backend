@@ -12,7 +12,6 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 import static com.dia.constants.FormatConstants.Converter.*;
 import static com.dia.enums.FileFormat.*;
@@ -117,7 +116,7 @@ final class ConversionInput {
         }
         String fileName = file.getOriginalFilename();
 
-        if (Objects.requireNonNull(fileName).endsWith(".ttl")) {
+        if (fileName != null && fileName.endsWith(".ttl")) {
             return TURTLE;
         }
 
