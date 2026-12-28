@@ -34,8 +34,12 @@ public class GlobalValidationConfiguration {
 
     @Data
     public static class CircuitBreaker {
-        /** Consecutive corpus failures before the breaker opens. */
-        private int failureThreshold = 5;
+        /**
+         * Consecutive corpus failures before the breaker opens. One conversion runs its lookups sequentially, so an
+         * unreachable corpus delays it by up to {@code failureThreshold * timeout}; that must stay well under the
+         * 60 s gateway timeout.
+         */
+        private int failureThreshold = 2;
         /** How long the breaker stays open before a trial call, milliseconds. */
         private long cooldownMs = 30000;
     }
