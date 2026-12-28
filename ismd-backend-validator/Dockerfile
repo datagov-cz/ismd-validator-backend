@@ -46,8 +46,8 @@ COPY --from=builder /app/ismd-backend-validator/target/ismd-backend-validator-*.
 # flipped on/off without a rebuild. The agent reads APPLICATIONINSIGHTS_CONNECTION_STRING
 # (injected by TF) for its destination. The checksum must change with the version.
 # --chmod: ADD from a URL creates the file 0600 root-owned, which the non-root runtime user could not read.
-ADD --checksum=sha256:e81ef99fd30444f6f1da70cd31db5e47f8e6906acbbc9199cac3b390dc6cfedf --chmod=0644 \
-    https://github.com/microsoft/ApplicationInsights-Java/releases/download/3.6.2/applicationinsights-agent-3.6.2.jar /app/applicationinsights-agent.jar
+ADD --checksum=sha256:a9b07058abd6520b8a5c9d94602d9e8003212beb6bce99777780fa08a958097a --chmod=0644 \
+    https://github.com/microsoft/ApplicationInsights-Java/releases/download/3.7.11/applicationinsights-agent-3.7.11.jar /app/applicationinsights-agent.jar
 
 # Add labels for better image identification
 LABEL org.opencontainers.image.title="ISMD Backend Validator"
