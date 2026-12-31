@@ -93,7 +93,7 @@
         <dependency>
             <groupId>org.springdoc</groupId>
             <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
-            <version>3.3.0</version>
+            <version>3.3.1</version>
         </dependency>
         <!-- JsonExporter still uses Jackson 2 (Spring Boot 4 itself is on Jackson 3, tools.jackson);
              declared explicitly so it doesn't ride on springdoc's transitive copy. Version from the Boot BOM. -->
